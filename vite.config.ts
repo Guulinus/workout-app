@@ -1,0 +1,60 @@
+import { fileURLToPath } from 'node:url'
+import { defineConfig } from 'vitest/config'
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
+import { VitePWA } from 'vite-plugin-pwa'
+
+// GitHub Pages serves the app under /<repo-name>/. The deploy workflow sets BASE_PATH.
+const base = process.env.BASE_PATH ?? '/'
+
+export default defineConfig({
+  base,
+  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  plugins: [
+    react(),
+    tailwindcss(),
+    VitePWA({
+      registerType: 'autoUpdate',
+      includeAssets: ['icons/*.png', 'icons/*.svg'],
+      manifest: {
+        name: 'Forge – Training & Ernährung',
+        short_name: 'Forge',
+        description: 'Dein persönlicher Trainingsplan, Kamera-Zähler und Ernährungstracker.',
+        lang: 'de',
+        start_url: base,
+        scope: base,
+        display: 'standalone',
+        orientation: 'portrait',
+        background_color: '#0b0b0f',
+        theme_color: '#0b0b0f',
+        icons: [
+          { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'icons/icon-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2,json}'],
+        globIgnores: ['exercises/**'],
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        runtimeCaching: [
+          {
+            // Exercise photos: cached the first time you look at them
+            urlPattern: ({ url }) => url.pathname.includes('/exercises/'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'exercise-images', expiration: { maxEntries: 3000 } },
+          },
+          {
+            urlPattern: ({ url }) => url.hostname.endsWith('openfoodfacts.org'),
+            handler: 'NetworkFirst',
+            options: { cacheName: 'food-api', networkTimeoutSeconds: 6, expiration: { maxEntries: 500 } },
+          },
+        ],
+      },
+    }),
+  ],
+  test: {
+    environment: 'node',
+    include: ['src/**/*.test.ts'],
+  },
+})

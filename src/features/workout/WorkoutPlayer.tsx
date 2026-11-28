@@ -1,0 +1,441 @@
+import { AnimatePresence, motion } from 'motion/react'
+import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Info, MoreHorizontal, Pause, Play, Plus, SkipForward, Trash2, Trophy, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useActivePlan, useCatalog, useNow, useProfile, useSettings } from '@/app/hooks'
+import { useNav } from '@/app/nav'
+import type { Feedback, SetLog } from '@/lib/types'
+import { beep, formatDuration, keepAwake, speak, unlockAudio } from '@/lib/device'
+import { candidates } from '@/features/plan/generator'
+import { ExerciseImage } from '@/features/exercises/ExerciseImage'
+import { ExerciseRow, LibraryScreen } from '@/features/exercises/LibraryScreen'
+import { targetLabel } from '@/features/training/TrainingScreens'
+import { Button, Row, Section, Sheet, cx } from '@/ui'
+import { buildSession, completeSession, freeSession, lastPerformance, newExerciseEntry, useWorkout, type ProgressNote } from './workoutStore'
+
+function NumInput({ value, onChange, step = 1, label, done }: { value: number | undefined; onChange: (v: number) => void; step?: number; label: string; done?: boolean }) {
+  const [text, setText] = useState(value === undefined ? '' : String(value))
+  useEffect(() => setText(value === undefined ? '' : String(value)), [value])
+  return (
+    <input
+      aria-label={label}
+      inputMode={step < 1 ? 'decimal' : 'numeric'}
+      value={text}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => {
+        setText(e.target.value)
+        const n = parseFloat(e.target.value.replace(',', '.'))
+        if (!Number.isNaN(n)) onChange(n)
+      }}
+      className={cx('num h-10 w-full rounded-[10px] text-center text-[19px] font-semibold outline-none transition-colors', done ? 'bg-transparent' : 'bg-[var(--fill)] focus:ring-2 focus:ring-[var(--accent)]')}
+    />
+  )
+}
+
+function RestBar() {
+  const { restUntil, restTotal, adjustRest, stopRest } = useWorkout()
+  const settings = useSettings()
+  const now = useNow(250)
+  const left = restUntil ? Math.ceil((restUntil - now) / 1000) : 0
+  const warned = useRef(false)
+  useEffect(() => {
+    if (!restUntil) return
+    if (left === 3 && !warned.current) {
+      warned.current = true
+      beep(660, 120, settings.sounds)
+    }
+    if (left <= 0) {
+      beep(990, 260, settings.sounds)
+      speak('Weiter geht’s', settings.voice)
+      warned.current = false
+      stopRest()
+    }
+  }, [left, restUntil, settings.sounds, settings.voice, stopRest])
+  return (
+    <AnimatePresence>
+      {restUntil && left > 0 && (
+        <motion.div initial={{ y: 120 }} animate={{ y: 0 }} exit={{ y: 120 }} transition={{ type: 'spring', damping: 28, stiffness: 300 }} className="absolute inset-x-3 bottom-[calc(76px+env(safe-area-inset-bottom))] z-30 overflow-hidden rounded-[20px] bg-[#1d1d22] text-white shadow-2xl ring-1 ring-white/10 dark:bg-[#2c2c2e]">
+          <div className="absolute inset-y-0 left-0 bg-[color-mix(in_srgb,var(--accent)_45%,transparent)] transition-[width] duration-300 ease-linear" style={{ width: `${(left / restTotal) * 100}%` }} />
+          <div className="relative flex items-center gap-3 px-4 py-3">
+            <div className="flex-1">
+              <div className="text-[13px] font-medium opacity-70">Pause</div>
+              <div className="num text-[34px] font-bold leading-none">{formatDuration(left)}</div>
+            </div>
+            <button onClick={() => adjustRest(-15)} className="press num h-10 rounded-full bg-white/15 px-3 text-[15px] font-semibold">−15</button>
+            <button onClick={() => adjustRest(15)} className="press num h-10 rounded-full bg-white/15 px-3 text-[15px] font-semibold">+15</button>
+            <button onClick={stopRest} aria-label="Pause überspringen" className="press grid h-10 w-10 place-items-center rounded-full bg-white text-[#1d1d22]"><SkipForward size={18} /></button>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+/** Countdown for time-based sets (plank etc.) */
+function HoldTimer({ seconds, onDone, onCancel }: { seconds: number; onDone: () => void; onCancel: () => void }) {
+  const settings = useSettings()
+  const [start] = useState(() => Date.now() + 3000)
+  const now = useNow(200)
+  const elapsed = (now - start) / 1000
+  const left = Math.ceil(seconds - elapsed)
+  const fired = useRef<number | null>(null)
+  useEffect(() => {
+    if (elapsed < 0) {
+      const c = Math.ceil(-elapsed)
+      if (fired.current !== c) {
+        fired.current = c
+        beep(600, 100, settings.sounds)
+      }
+    } else if (fired.current !== 0) {
+      fired.current = 0
+      beep(990, 200, settings.sounds)
+      speak('Los', settings.voice)
+    }
+    if (left <= 0) {
+      beep(990, 400, settings.sounds)
+      speak('Geschafft', settings.voice)
+      onDone()
+    }
+  }, [elapsed, left, onDone, settings.sounds, settings.voice])
+  return (
+    <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-[var(--bg)]">
+      <div className="text-[17px] font-medium text-[color:var(--ink-2)]">{elapsed < 0 ? 'Bereit machen' : 'Halten'}</div>
+      <div className="num text-[120px] font-bold leading-none">{elapsed < 0 ? Math.ceil(-elapsed) : left}</div>
+      <Button variant="tinted" className="mt-10" icon={Pause} onClick={onCancel}>Abbrechen</Button>
+    </div>
+  )
+}
+
+export function WorkoutPlayer() {
+  const req = useNav((s) => s.workout)
+  const close = useNav((s) => s.closeWorkout)
+  const plan = useActivePlan()
+  const profile = useProfile()
+  const catalog = useCatalog()
+  const settings = useSettings()
+  const w = useWorkout()
+  const now = useNow(1000)
+  const [last, setLast] = useState<Record<string, SetLog[] | undefined>>({})
+  const [menu, setMenu] = useState(false)
+  const [info, setInfo] = useState(false)
+  const [swap, setSwap] = useState(false)
+  const [picker, setPicker] = useState(false)
+  const [finishing, setFinishing] = useState(false)
+  const [discard, setDiscard] = useState(false)
+  const [hold, setHold] = useState<{ ei: number; si: number; seconds: number } | null>(null)
+  const [summary, setSummary] = useState<{ notes: ProgressNote[]; minutes: number; sets: number; volume: number } | null>(null)
+
+  // create the session once per opening (never again after finishing)
+  const built = useRef(false)
+  useEffect(() => {
+    if (!req || built.current) return
+    if (w.session) {
+      built.current = true
+      return
+    }
+    if (!catalog || (!req.free && !plan)) return
+    built.current = true
+    if (req.free) w.start(freeSession())
+    else if (plan) void buildSession(plan, req.dayId ?? plan.days[plan.nextDay].id, catalog).then(w.start)
+  }, [req, w, plan, catalog])
+
+  useEffect(() => {
+    if (!req) return
+    void keepAwake(true)
+    const onVis = () => document.visibilityState === 'visible' && keepAwake(true)
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      void keepAwake(false)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [req])
+
+  const session = w.session
+  const cur = session?.exercises[w.current]
+  const ex = cur ? catalog?.get(cur.exerciseId) : undefined
+  useEffect(() => {
+    if (!cur || cur.exerciseId in last) return
+    void lastPerformance(cur.exerciseId).then((l) => setLast((m) => ({ ...m, [cur.exerciseId]: l })))
+  }, [cur, last])
+
+  const totals = useMemo(() => {
+    const sets = session?.exercises.flatMap((e) => e.sets.filter((s) => s.done)) ?? []
+    return { sets: sets.length, volume: Math.round(sets.reduce((a, s) => a + s.reps * (s.weightKg ?? 0), 0)) }
+  }, [session])
+
+  if (!req) return null
+
+  const completeSet = (si: number) => {
+    if (!cur || !ex) return
+    const s = cur.sets[si]
+    if (s.done) {
+      w.updateSet(w.current, si, { done: false })
+      return
+    }
+    w.updateSet(w.current, si, { done: true })
+    // carry weight / reps forward into the following open sets
+    cur.sets.forEach((x, j) => {
+      if (j > si && !x.done) {
+        const patch: Partial<SetLog> = {}
+        if (s.weightKg && !x.weightKg) patch.weightKg = s.weightKg
+        if (Object.keys(patch).length) w.updateSet(w.current, j, patch)
+      }
+    })
+    const remaining = cur.sets.filter((x, j) => !x.done && j !== si).length
+    const lastExercise = w.current >= (session?.exercises.length ?? 1) - 1
+    if (remaining === 0 && lastExercise) {
+      speak('Letzter Satz geschafft. Stark!', settings.voice)
+      return
+    }
+    if (settings.autoRest) {
+      const rest = cur.target.restSec || settings.restDefaultSec
+      w.startRest(rest)
+      if (remaining === 0) {
+        const next = session!.exercises[w.current + 1]
+        const nx = next ? catalog?.get(next.exerciseId) : undefined
+        speak(`Pause. Als Nächstes ${nx?.title ?? ''}`, settings.voice)
+        w.setCurrent(w.current + 1)
+      } else speak(`Pause, ${rest} Sekunden`, settings.voice)
+    } else if (remaining === 0 && !lastExercise) w.setCurrent(w.current + 1)
+  }
+
+  const finish = async (fb: Feedback) => {
+    if (!session || !catalog) return
+    const notes = await completeSession(session, fb, catalog)
+    setSummary({ notes, minutes: Math.round((Date.now() - session.startedAt) / 60000), ...totals })
+    setFinishing(false)
+    w.discard()
+  }
+
+  const elapsed = session ? Math.floor((now - session.startedAt) / 1000) : 0
+  const alternatives = ex?.pattern && profile && catalog ? candidates(ex.pattern, profile, catalog).filter((e) => e.id !== ex.id) : []
+  const lastSets = cur ? last[cur.exerciseId] : undefined
+
+  return (
+    <motion.div className="fixed inset-0 z-40 flex flex-col bg-[var(--bg)]" initial={{ y: '100%' }} animate={{ y: 0 }} transition={{ type: 'spring', damping: 32, stiffness: 300 }} onPointerDown={unlockAudio}>
+      {summary ? (
+        <div className="pt-safe pb-safe flex flex-1 flex-col">
+          <div className="scroll-area flex-1 px-4">
+            <motion.div initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', damping: 12 }} className="mx-auto mt-12 grid h-24 w-24 place-items-center rounded-[28px] bg-[var(--accent)] text-white">
+              <Trophy size={46} />
+            </motion.div>
+            <h1 className="title-round mt-5 text-center text-[32px] font-bold">Training geschafft</h1>
+            <div className="mt-6 grid grid-cols-3 gap-2.5">
+              {[[summary.minutes, 'Minuten'], [summary.sets, 'Sätze'], [summary.volume, 'kg bewegt']].map(([v, l]) => (
+                <div key={l} className="rounded-[16px] bg-[var(--surface)] p-3 text-center shadow-[var(--shadow-soft)]">
+                  <div className="num text-[28px] font-bold">{v}</div>
+                  <div className="text-[13px] text-[color:var(--ink-2)]">{l}</div>
+                </div>
+              ))}
+            </div>
+            {summary.notes.length > 0 && (
+              <Section title="Fortschritt fürs nächste Mal" className="!mx-0">
+                {summary.notes.map((n, i) => <Row key={i} title={n.title} subtitle={n.message} />)}
+              </Section>
+            )}
+          </div>
+          <div className="px-4 pb-3 pt-2">
+            <Button className="w-full" onClick={() => { setSummary(null); close() }}>Fertig</Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <header className="pt-safe border-b border-[color:var(--line)] bg-[var(--bar)] backdrop-blur-xl">
+            <div className="flex h-12 items-center px-2">
+              <button onClick={close} aria-label="Minimieren" className="press p-2 text-[color:var(--accent)]"><ChevronLeft size={26} className="-rotate-90" /></button>
+              <div className="flex-1 text-center">
+                <div className="text-[13px] text-[color:var(--ink-2)]">{session?.dayName ?? 'Training'}</div>
+                <div className="num text-[17px] font-semibold leading-tight">{formatDuration(elapsed)}</div>
+              </div>
+              <button onClick={() => setMenu(true)} aria-label="Optionen" className="press p-2 text-[color:var(--accent)]"><MoreHorizontal size={24} /></button>
+            </div>
+            {session && session.exercises.length > 0 && (
+              <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-3 pb-2.5">
+                {session.exercises.map((e, i) => {
+                  const done = e.sets.length > 0 && e.sets.every((s) => s.done)
+                  return (
+                    <button key={i} onClick={() => w.setCurrent(i)} className={cx('press flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[13px] font-medium', i === w.current ? 'bg-[var(--ink)] text-[color:var(--bg)]' : done ? 'bg-[color-mix(in_srgb,var(--color-sage)_18%,transparent)] text-[color:var(--color-sage)]' : 'bg-[var(--fill)]')}>
+                      {done && <Check size={14} strokeWidth={3} />}
+                      <span className="max-w-[9rem] truncate">{catalog?.get(e.exerciseId)?.title}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </header>
+
+          <div className="scroll-area flex-1 pb-[calc(170px+env(safe-area-inset-bottom))]">
+            {!session && <p className="mt-20 text-center text-[color:var(--ink-2)]">Training wird vorbereitet …</p>}
+            {session && session.exercises.length === 0 && (
+              <div className="mx-8 mt-20 text-center">
+                <div className="text-[20px] font-semibold">Leeres Training</div>
+                <p className="mt-1 text-[15px] text-[color:var(--ink-2)]">Füge die erste Übung hinzu.</p>
+                <Button className="mt-5" icon={Plus} onClick={() => setPicker(true)}>Übung hinzufügen</Button>
+              </div>
+            )}
+            {cur && ex && (
+              <AnimatePresence mode="wait">
+                <motion.div key={w.current} initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.2 }}>
+                  <div className="mx-4 mt-4 flex gap-3.5">
+                    <button onClick={() => setInfo(true)} className="press shrink-0" aria-label="Anleitung">
+                      <ExerciseImage ex={ex} animate className="h-28 w-36" rounded="rounded-[16px]" />
+                    </button>
+                    <div className="min-w-0 flex-1 py-1">
+                      <div className="text-[13px] font-medium text-[color:var(--ink-2)]">Übung {w.current + 1} von {session!.exercises.length}</div>
+                      <h2 className="title-round text-[24px] font-bold leading-tight">{ex.title}</h2>
+                      <div className="num mt-1 text-[15px] font-medium text-[color:var(--accent)]">{targetLabel(cur.target, ex)}</div>
+                      {session?.deload && <div className="text-[13px] text-[color:var(--color-sky)]">Erholungswoche</div>}
+                    </div>
+                  </div>
+                  {lastSets && (
+                    <p className="num mx-5 mt-3 text-[14px] text-[color:var(--ink-2)]">
+                      Letztes Mal: {lastSets.map((s) => (s.seconds ? `${s.seconds}s` : s.weightKg ? `${s.reps}×${s.weightKg}` : s.reps)).join(', ')}
+                    </p>
+                  )}
+
+                  <div className="mx-4 mt-3 overflow-hidden rounded-[16px] bg-[var(--surface)] shadow-[var(--shadow-soft)]">
+                    <div className="grid grid-cols-[2.2rem_1fr_1fr_3rem] items-center gap-2 px-3 pb-1 pt-2.5 text-[12px] font-medium text-[color:var(--ink-3)]">
+                      <span>Satz</span>
+                      <span className="text-center">{ex.load === 'weight' ? 'kg' : ''}</span>
+                      <span className="text-center">{ex.load === 'time' ? 'Sekunden' : 'Wdh.'}</span>
+                      <span />
+                    </div>
+                    {cur.sets.map((s, si) => (
+                      <div key={si} className={cx('grid grid-cols-[2.2rem_1fr_1fr_3rem] items-center gap-2 px-3 py-1.5 transition-colors', s.done && 'bg-[color-mix(in_srgb,var(--color-sage)_12%,transparent)]')}>
+                        <button onClick={() => !s.done && cur.sets.length > 1 && w.removeSet(w.current, si)} className="num text-left text-[17px] font-semibold text-[color:var(--ink-2)]" aria-label={`Satz ${si + 1}`}>{si + 1}</button>
+                        {ex.load === 'weight' ? (
+                          <NumInput label={`Gewicht Satz ${si + 1}`} step={0.5} value={s.weightKg} done={s.done} onChange={(v) => w.updateSet(w.current, si, { weightKg: v })} />
+                        ) : <span />}
+                        {ex.load === 'time' ? (
+                          <div className="flex items-center gap-1">
+                            <NumInput label={`Sekunden Satz ${si + 1}`} value={s.seconds} done={s.done} onChange={(v) => w.updateSet(w.current, si, { seconds: v })} />
+                            {!s.done && (
+                              <button aria-label="Timer starten" onClick={() => setHold({ ei: w.current, si, seconds: s.seconds ?? 30 })} className="press grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-[color:var(--accent)]">
+                                <Play size={18} />
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <NumInput label={`Wiederholungen Satz ${si + 1}`} value={s.reps} done={s.done} onChange={(v) => w.updateSet(w.current, si, { reps: v })} />
+                        )}
+                        <button aria-label={s.done ? 'Satz zurücksetzen' : 'Satz abhaken'} onClick={() => completeSet(si)} className={cx('press grid h-10 w-12 place-items-center rounded-[10px] transition-colors', s.done ? 'bg-[var(--color-sage)] text-white' : 'bg-[var(--fill)] text-[color:var(--ink-3)]')}>
+                          <Check size={22} strokeWidth={3} />
+                        </button>
+                      </div>
+                    ))}
+                    <button onClick={() => w.addSet(w.current)} className="flex h-11 w-full items-center justify-center gap-1.5 border-t border-[color:var(--line)] text-[15px] font-medium text-[color:var(--accent)] active:bg-[var(--fill)]">
+                      <Plus size={18} /> Satz hinzufügen
+                    </button>
+                  </div>
+
+                  <div className="mx-4 mt-3 flex gap-2">
+                    <Button size="md" variant="tinted" className="flex-1" icon={Info} onClick={() => setInfo(true)}>Anleitung</Button>
+                    {alternatives.length > 0 && <Button size="md" variant="tinted" className="flex-1" icon={ArrowLeftRight} onClick={() => setSwap(true)}>Tauschen</Button>}
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+            )}
+          </div>
+
+          <RestBar />
+
+          <div className="pb-safe absolute inset-x-0 bottom-0 z-20 border-t border-[color:var(--line)] bg-[var(--bar)] px-4 pt-3 backdrop-blur-xl">
+            <div className="mb-3 flex gap-2">
+              <Button variant="tinted" className="w-14 !px-0" disabled={w.current === 0} onClick={() => w.setCurrent(w.current - 1)} aria-label="Vorherige Übung"><ChevronLeft size={22} /></Button>
+              {session && w.current < session.exercises.length - 1 ? (
+                <Button className="flex-1" onClick={() => w.setCurrent(w.current + 1)}>Nächste Übung <ChevronRight size={20} /></Button>
+              ) : (
+                <Button className="flex-1" disabled={!session || totals.sets === 0} onClick={() => setFinishing(true)}>Training beenden</Button>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {hold && (
+        <HoldTimer
+          seconds={hold.seconds}
+          onCancel={() => setHold(null)}
+          onDone={() => {
+            const h = hold
+            setHold(null)
+            if (w.current !== h.ei) w.setCurrent(h.ei)
+            completeSet(h.si)
+          }}
+        />
+      )}
+
+      <Sheet open={menu} onClose={() => setMenu(false)} title="Training">
+        <Section>
+          <Row icon={Plus} iconColor="var(--color-sage)" title="Übung hinzufügen" onClick={() => { setMenu(false); setPicker(true) }} />
+          {cur && <Row icon={Trash2} iconColor="var(--color-sun)" title="Aktuelle Übung entfernen" onClick={() => { w.removeExercise(w.current); setMenu(false) }} />}
+          <Row icon={Check} iconColor="var(--accent)" title="Training beenden" onClick={() => { setMenu(false); setFinishing(true) }} />
+          <Row icon={X} iconColor="var(--color-danger)" title="Training verwerfen" destructive onClick={() => { setMenu(false); setDiscard(true) }} />
+        </Section>
+      </Sheet>
+
+      <Sheet open={info} onClose={() => setInfo(false)} title={ex?.title}>
+        {ex && (
+          <>
+            <div className="mx-4"><ExerciseImage ex={ex} animate className="aspect-[4/3] w-full" rounded="rounded-[18px]" /></div>
+            <ol className="mx-5 mt-4 space-y-3">
+              {(ex.stepsDe ?? ex.steps).map((s, i) => (
+                <li key={i} className="flex gap-3"><span className="num grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[var(--fill)] text-[13px] font-bold">{i + 1}</span><span className="text-[16px]">{s}</span></li>
+              ))}
+            </ol>
+            {ex.mistakesDe && <p className="mx-5 mt-4 text-[15px] text-[color:var(--ink-2)]">Darauf achten: {ex.mistakesDe.join(', ')}.</p>}
+          </>
+        )}
+      </Sheet>
+
+      <Sheet open={swap} onClose={() => setSwap(false)} title="Übung tauschen">
+        <p className="mx-6 mb-2 text-center text-[14px] text-[color:var(--ink-2)]">Gilt nur für dieses Training. Dauerhaft tauschst du im Plan.</p>
+        <div className="mx-4 overflow-hidden rounded-[14px] bg-[var(--surface)]">
+          {alternatives.map((a) => (
+            <ExerciseRow key={a.id} ex={a} onClick={() => {
+              if (!cur) return
+              const entry = newExerciseEntry(a, cur.target.restSec)
+              entry.target = { ...cur.target, exerciseId: a.id, weightKg: undefined, seconds: a.load === 'time' ? 30 : undefined }
+              entry.sets = cur.sets.map((s) => ({ ...s, done: false, weightKg: a.load === 'weight' ? 0 : undefined, seconds: a.load === 'time' ? 30 : undefined }))
+              w.replaceExercise(w.current, entry)
+              setSwap(false)
+            }} />
+          ))}
+        </div>
+      </Sheet>
+
+      <Sheet open={finishing} onClose={() => setFinishing(false)} title="Wie war das Training?">
+        <p className="mx-6 text-center text-[15px] text-[color:var(--ink-2)]">Deine Antwort steuert, wie stark das nächste Training gesteigert wird.</p>
+        <div className="mx-4 mt-4 space-y-2">
+          {([['easy', 'Zu leicht', 'Nächstes Mal mehr'], ['right', 'Genau richtig', 'Normal steigern'], ['hard', 'Zu schwer', 'Belastung halten oder senken']] as const).map(([fb, l, t]) => (
+            <button key={fb} onClick={() => finish(fb)} className="press flex w-full items-center justify-between rounded-[14px] bg-[var(--surface)] px-4 py-3.5 text-left shadow-[var(--shadow-soft)]">
+              <span><span className="block text-[17px] font-semibold">{l}</span><span className="text-[14px] text-[color:var(--ink-2)]">{t}</span></span>
+              <ChevronRight size={20} className="text-[color:var(--ink-3)]" />
+            </button>
+          ))}
+        </div>
+      </Sheet>
+
+      <Sheet open={discard} onClose={() => setDiscard(false)} title="Training verwerfen?">
+        <p className="mx-6 text-center text-[15px] text-[color:var(--ink-2)]">Alle Sätze dieses Trainings werden gelöscht. Dein Plan bleibt unverändert.</p>
+        <div className="mx-4 mt-5 space-y-2">
+          <Button variant="danger" className="w-full" onClick={() => { w.discard(); setDiscard(false); close() }}>Verwerfen</Button>
+          <Button variant="plain" className="w-full" onClick={() => setDiscard(false)}>Weitertrainieren</Button>
+        </div>
+      </Sheet>
+
+      {picker && (
+        <div className="fixed inset-0 z-50 bg-[var(--bg)]">
+          <LibraryScreen
+            title="Übung hinzufügen"
+            right={<button onClick={() => setPicker(false)} className="press p-2 text-[17px] font-semibold text-[color:var(--accent)]">Fertig</button>}
+            onPick={(ex) => {
+              if (!session) return
+              w.addExercise(newExerciseEntry(ex, settings.restDefaultSec))
+              setPicker(false)
+            }}
+          />
+        </div>
+      )}
+    </motion.div>
+  )
+}

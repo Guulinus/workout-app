@@ -1,0 +1,343 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { ArrowLeftRight, Calculator, CalendarDays, Dumbbell, History, Info, ListPlus, Play, Plus, RefreshCw, Settings2, Trash2, Zap } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { useActivePlan, useCatalog, useProfile } from '@/app/hooks'
+import { useNav } from '@/app/nav'
+import { db } from '@/db/db'
+import type { Exercise, Plan, PlanExercise } from '@/lib/types'
+import { candidates, generatePlan, isDeloadWeek, nextBlock } from '@/features/plan/generator'
+import { oneRepMax } from '@/features/plan/progression'
+import { ExerciseImage } from '@/features/exercises/ExerciseImage'
+import { ExerciseRow, LibraryScreen } from '@/features/exercises/LibraryScreen'
+import { GOALS } from '@/features/onboarding/Onboarding'
+import { formatDuration } from '@/lib/device'
+import { Button, Empty, Row, Screen, Section, Segmented, Sheet, Stepper } from '@/ui'
+
+export function targetLabel(t: PlanExercise, ex?: Exercise): string {
+  if (ex?.load === 'time') return `${t.sets} × ${t.seconds ?? 30} Sek.`
+  const reps = t.repMin === t.repMax ? `${t.repMin}` : `${t.repMin}–${t.repMax}`
+  return `${t.sets} × ${reps}${t.weightKg ? ` @ ${t.weightKg} kg` : ''}`
+}
+
+async function savePlan(plan: Plan) {
+  await db.plans.put(plan)
+}
+
+// ---------------------------------------------------------------------------
+export function TrainingScreen() {
+  const plan = useActivePlan()
+  const catalog = useCatalog()
+  const push = useNav((s) => s.push)
+  const openWorkout = useNav((s) => s.openWorkout)
+
+  return (
+    <Screen title="Training" right={<button aria-label="Plan anpassen" onClick={() => push({ name: 'planSettings' })} className="press p-2 text-[color:var(--accent)]"><Settings2 size={22} /></button>}>
+      {plan ? (
+        <>
+          <div className="mx-5 mt-1 text-[15px] text-[color:var(--ink-2)]">
+            Block {plan.block}, Woche {Math.min(plan.week, plan.blockLength)} von {plan.blockLength}
+            {isDeloadWeek(plan) && ': Erholungswoche mit weniger Volumen'}
+          </div>
+          <div className="mx-4 mt-3 flex gap-1">
+            {Array.from({ length: plan.blockLength }, (_, i) => (
+              <span key={i} className="h-1.5 flex-1 rounded-full" style={{ background: i < plan.week - 1 ? 'var(--accent)' : i === plan.week - 1 ? 'color-mix(in srgb, var(--accent) 45%, transparent)' : 'var(--fill)' }} />
+            ))}
+          </div>
+          <Section title="Dein Plan">
+            {plan.days.map((d, i) => (
+              <Row
+                key={d.id}
+                leading={<span className={`num grid h-9 w-9 shrink-0 place-items-center rounded-full text-[15px] font-bold ${i === plan.nextDay ? 'bg-[var(--accent)] text-white' : 'bg-[var(--fill)]'}`}>{String.fromCharCode(65 + i)}</span>}
+                title={d.name}
+                subtitle={i === plan.nextDay ? `Als Nächstes: ${d.exercises.length} Übungen` : `${d.focus}, ${d.exercises.length} Übungen`}
+                chevron
+                onClick={() => push({ name: 'planDay', dayId: d.id })}
+              />
+            ))}
+          </Section>
+          <div className="mx-4 mt-4">
+            <Button className="w-full" icon={Play} onClick={() => openWorkout({ dayId: plan.days[plan.nextDay].id })}>
+              {plan.days[plan.nextDay].name} starten
+            </Button>
+          </div>
+        </>
+      ) : (
+        <Empty icon={CalendarDays} title="Noch kein Plan" text="Erstelle einen Plan in den Plan-Einstellungen." action={<Button size="md" onClick={() => push({ name: 'planSettings' })}>Plan erstellen</Button>} />
+      )}
+      <Section>
+        <Row icon={Zap} iconColor="var(--color-sun)" title="Freies Training" subtitle="Übungen selbst zusammenstellen" chevron onClick={() => openWorkout({ free: true })} />
+        <Row icon={Dumbbell} iconColor="var(--color-ember)" title="Übungsbibliothek" subtitle={catalog ? `${catalog.size} Übungen mit Anleitung` : undefined} chevron onClick={() => push({ name: 'library' })} />
+        <Row icon={History} iconColor="var(--color-plum)" title="Verlauf" chevron onClick={() => push({ name: 'history' })} />
+        <Row icon={Calculator} iconColor="var(--color-sky)" title="Rechner" subtitle="1RM und Hantelscheiben" chevron onClick={() => push({ name: 'tools' })} />
+      </Section>
+    </Screen>
+  )
+}
+
+// ---------------------------------------------------------------------------
+export function PlanDayScreen({ dayId }: { dayId: string }) {
+  const plan = useActivePlan()
+  const profile = useProfile()
+  const catalog = useCatalog()
+  const push = useNav((s) => s.push)
+  const openWorkout = useNav((s) => s.openWorkout)
+  const [edit, setEdit] = useState<number | null>(null)
+  const [swap, setSwap] = useState<number | null>(null)
+  const day = plan?.days.find((d) => d.id === dayId)
+  if (!plan || !day) return <Screen title="Training" back>{null}</Screen>
+
+  const update = (fn: (list: PlanExercise[]) => PlanExercise[]) => {
+    const days = plan.days.map((d) => (d.id === dayId ? { ...d, exercises: fn(d.exercises) } : d))
+    return savePlan({ ...plan, days })
+  }
+  const editing = edit !== null ? day.exercises[edit] : undefined
+  const editingEx = editing ? catalog?.get(editing.exerciseId) : undefined
+  const swapping = swap !== null ? day.exercises[swap] : undefined
+  const alternatives = swapping && profile && catalog && swapping.pattern ? candidates(swapping.pattern, profile, catalog).filter((e) => e.id !== swapping.exerciseId) : []
+
+  return (
+    <Screen title={day.name} back="Training">
+      <p className="-mt-1 px-5 text-[15px] text-[color:var(--ink-2)]">{day.focus}</p>
+      <Section footer="Tippe eine Übung an, um sie zu tauschen oder Sätze anzupassen.">
+        {day.exercises.map((pe, i) => {
+          const ex = catalog?.get(pe.exerciseId)
+          return ex ? <ExerciseRow key={pe.exerciseId + i} ex={ex} onClick={() => setEdit(i)} subtitle={<span className="num font-medium text-[color:var(--accent)]">{targetLabel(pe, ex)}</span>} /> : null
+        })}
+        <Row icon={Plus} iconColor="var(--color-sage)" title="Übung hinzufügen" onClick={() => push({ name: 'library', pick: { dayId, index: day.exercises.length } })} />
+      </Section>
+      <div className="mx-4 mt-4">
+        <Button className="w-full" icon={Play} onClick={() => openWorkout({ dayId })}>Dieses Training starten</Button>
+      </div>
+
+      <Sheet open={!!editing} onClose={() => setEdit(null)} title={editingEx?.title}>
+        {editing && editingEx && edit !== null && (
+          <>
+            <div className="mx-4 mt-2 flex items-center gap-3">
+              <ExerciseImage ex={editingEx} animate className="h-24 w-32 shrink-0" />
+              <div className="text-[15px] text-[color:var(--ink-2)]">{targetLabel(editing, editingEx)}<br />Pause {formatDuration(editing.restSec)}</div>
+            </div>
+            <Section>
+              <div className="flex items-center justify-between px-4 py-2.5"><span>Sätze</span><Stepper value={editing.sets} min={1} max={10} onChange={(v) => update((l) => l.map((x, j) => (j === edit ? { ...x, sets: v } : x)))} /></div>
+              {editingEx.load === 'time' ? (
+                <div className="flex items-center justify-between px-4 py-2.5"><span>Sekunden</span><Stepper value={editing.seconds ?? 30} step={5} min={5} max={300} onChange={(v) => update((l) => l.map((x, j) => (j === edit ? { ...x, seconds: v } : x)))} /></div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between px-4 py-2.5"><span>Wdh. min.</span><Stepper value={editing.repMin} min={1} max={editing.repMax} onChange={(v) => update((l) => l.map((x, j) => (j === edit ? { ...x, repMin: v } : x)))} /></div>
+                  <div className="flex items-center justify-between px-4 py-2.5"><span>Wdh. max.</span><Stepper value={editing.repMax} min={editing.repMin} max={50} onChange={(v) => update((l) => l.map((x, j) => (j === edit ? { ...x, repMax: v } : x)))} /></div>
+                </>
+              )}
+              {editingEx.load === 'weight' && (
+                <div className="flex items-center justify-between px-4 py-2.5"><span>Gewicht</span><Stepper value={editing.weightKg ?? 0} step={0.5} max={500} format={(v) => `${v} kg`} onChange={(v) => update((l) => l.map((x, j) => (j === edit ? { ...x, weightKg: v } : x)))} /></div>
+              )}
+              <div className="flex items-center justify-between px-4 py-2.5"><span>Pause</span><Stepper value={editing.restSec} step={15} min={15} max={600} format={formatDuration} onChange={(v) => update((l) => l.map((x, j) => (j === edit ? { ...x, restSec: v } : x)))} /></div>
+            </Section>
+            <Section>
+              <Row icon={Info} iconColor="var(--color-sky)" title="Anleitung ansehen" chevron onClick={() => { setEdit(null); push({ name: 'exercise', id: editingEx.id }) }} />
+              {editing.pattern && <Row icon={ArrowLeftRight} iconColor="var(--color-plum)" title="Übung tauschen" chevron onClick={() => { setSwap(edit); setEdit(null) }} />}
+              <Row icon={Trash2} iconColor="var(--color-danger)" title="Aus dem Training entfernen" destructive onClick={() => { void update((l) => l.filter((_, j) => j !== edit)); setEdit(null) }} />
+            </Section>
+          </>
+        )}
+      </Sheet>
+
+      <Sheet open={!!swapping} onClose={() => setSwap(null)} title="Ähnliche Übungen">
+        <p className="mx-6 mb-2 text-center text-[14px] text-[color:var(--ink-2)]">Gleiche Bewegung, passend zu deinem Equipment.</p>
+        {alternatives.length ? (
+          <div className="mx-4 overflow-hidden rounded-[14px] bg-[var(--surface)]">
+            {alternatives.map((ex) => (
+              <ExerciseRow key={ex.id} ex={ex} onClick={() => { void update((l) => l.map((x, j) => (j === swap ? { ...x, exerciseId: ex.id, weightKg: undefined } : x))); setSwap(null) }} />
+            ))}
+          </div>
+        ) : (
+          <p className="mx-8 py-6 text-center text-[color:var(--ink-2)]">Keine Alternative mit deinem Equipment gefunden.</p>
+        )}
+      </Sheet>
+    </Screen>
+  )
+}
+
+/** Library in "pick" mode: adds the chosen exercise to a plan day. */
+export function PickExerciseScreen({ dayId }: { dayId: string }) {
+  const plan = useActivePlan()
+  const pop = useNav((s) => s.pop)
+  return (
+    <LibraryScreen
+      title="Übung hinzufügen"
+      back
+      onPick={async (ex) => {
+        if (!plan) return
+        const pe: PlanExercise = { exerciseId: ex.id, sets: 3, repMin: 8, repMax: 12, restSec: 75, pattern: ex.pattern, seconds: ex.load === 'time' ? 30 : undefined }
+        await savePlan({ ...plan, days: plan.days.map((d) => (d.id === dayId ? { ...d, exercises: [...d.exercises, pe] } : d)) })
+        pop()
+      }}
+    />
+  )
+}
+
+// ---------------------------------------------------------------------------
+export function PlanSettingsScreen() {
+  const profile = useProfile()
+  const plan = useActivePlan()
+  const catalog = useCatalog()
+  const pop = useNav((s) => s.pop)
+  const [confirm, setConfirm] = useState(false)
+  if (!profile) return <Screen title="Plan" back>{null}</Screen>
+  const up = (patch: Partial<typeof profile>) => db.profile.put({ ...profile, ...patch })
+
+  const regenerate = async () => {
+    if (!catalog) return
+    const fresh = generatePlan(profile, catalog)
+    await db.transaction('rw', db.plans, async () => {
+      await db.plans.where('active').equals(1).modify({ active: 0 })
+      await db.plans.put(fresh)
+    })
+    setConfirm(false)
+    pop()
+  }
+  const newBlock = async () => {
+    if (!catalog || !plan) return
+    await savePlan(nextBlock(plan, profile, catalog))
+    pop()
+  }
+
+  return (
+    <Screen title="Plan anpassen" back="Training">
+      <Section title="Ziel">
+        {GOALS.map((g) => (
+          <Row key={g.value} icon={g.icon} iconColor={g.color} title={g.label} onClick={() => up({ goal: g.value })} right={profile.goal === g.value ? <span className="text-[color:var(--accent)]">✓</span> : undefined} />
+        ))}
+      </Section>
+      <Section title="Tage pro Woche">
+        <div className="p-3">
+          <Segmented value={profile.daysPerWeek} onChange={(v) => up({ daysPerWeek: v })} options={[2, 3, 4, 5, 6].map((d) => ({ value: d, label: String(d) }))} />
+        </div>
+      </Section>
+      <Section title="Minuten pro Training">
+        <div className="p-3">
+          <Segmented value={profile.minutesPerSession} onChange={(v) => up({ minutesPerSession: v })} options={[30, 45, 60, 75, 90].map((d) => ({ value: d, label: String(d) }))} />
+        </div>
+      </Section>
+      <Section footer="Änderungen an Ziel, Tagen, Zeit oder Equipment wirken erst, wenn du den Plan neu erstellst.">
+        <Row icon={RefreshCw} iconColor="var(--accent)" title="Plan neu erstellen" onClick={() => setConfirm(true)} />
+        {plan && <Row icon={ListPlus} iconColor="var(--color-plum)" title="Nächsten Block jetzt starten" subtitle="Neue Zusatzübungen, Grundübungen bleiben" onClick={newBlock} />}
+      </Section>
+      <Sheet open={confirm} onClose={() => setConfirm(false)} title="Plan neu erstellen?">
+        <p className="mx-6 mt-2 text-center text-[15px] text-[color:var(--ink-2)]">Dein aktueller Plan wird ersetzt. Dein Verlauf bleibt erhalten, und vorgeschlagene Gewichte richten sich weiter nach deinen letzten Trainings.</p>
+        <div className="mx-4 mt-5 space-y-2">
+          <Button className="w-full" onClick={regenerate}>Neu erstellen</Button>
+          <Button className="w-full" variant="plain" onClick={() => setConfirm(false)}>Abbrechen</Button>
+        </div>
+      </Sheet>
+    </Screen>
+  )
+}
+
+// ---------------------------------------------------------------------------
+export function HistoryScreen() {
+  const push = useNav((s) => s.push)
+  const sessions = useLiveQuery(() => db.sessions.orderBy('startedAt').reverse().toArray(), [])
+  const groups = useMemo(() => {
+    const m = new Map<string, typeof sessions>()
+    for (const s of sessions ?? []) {
+      const k = new Date(s.startedAt).toLocaleDateString('de-CH', { month: 'long', year: 'numeric' })
+      m.set(k, [...(m.get(k) ?? []), s])
+    }
+    return [...m.entries()]
+  }, [sessions])
+  return (
+    <Screen title="Verlauf" back="Training">
+      {sessions && sessions.length === 0 && <Empty icon={History} title="Noch keine Trainings" text="Nach deinem ersten Training siehst du hier jede Einheit mit Sätzen und Gewichten." />}
+      {groups.map(([month, list]) => (
+        <Section key={month} title={month}>
+          {list!.map((s) => {
+            const vol = s.exercises.reduce((a, e) => a + e.sets.filter((x) => x.done).reduce((b, x) => b + x.reps * (x.weightKg ?? 0), 0), 0)
+            const min = s.endedAt ? Math.round((s.endedAt - s.startedAt) / 60000) : 0
+            return (
+              <Row
+                key={s.id}
+                title={s.dayName}
+                subtitle={`${new Date(s.startedAt).toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'short' })}, ${min} Min.${vol ? `, ${Math.round(vol)} kg bewegt` : ''}`}
+                chevron
+                onClick={() => push({ name: 'session', id: s.id })}
+              />
+            )
+          })}
+        </Section>
+      ))}
+    </Screen>
+  )
+}
+
+export function SessionScreen({ id }: { id: string }) {
+  const s = useLiveQuery(() => db.sessions.get(id), [id])
+  const catalog = useCatalog()
+  const pop = useNav((st) => st.pop)
+  if (!s) return <Screen title="Training" back>{null}</Screen>
+  return (
+    <Screen title={s.dayName} back="Verlauf">
+      <p className="-mt-1 px-5 text-[15px] text-[color:var(--ink-2)]">{new Date(s.startedAt).toLocaleString('de-CH', { dateStyle: 'full', timeStyle: 'short' })}</p>
+      {s.exercises.map((e, i) => {
+        const ex = catalog?.get(e.exerciseId)
+        return (
+          <Section key={i} title={ex?.title ?? e.exerciseId}>
+            {e.sets.filter((x) => x.done).map((x, j) => (
+              <Row key={j} title={`Satz ${j + 1}`} value={<span className="num">{x.seconds ? `${x.seconds} Sek.` : x.weightKg ? `${x.reps} × ${x.weightKg} kg` : `${x.reps} Wdh.`}{x.camera ? ' (Kamera)' : ''}</span>} />
+            ))}
+          </Section>
+        )
+      })}
+      {s.note && <Section title="Notiz"><p className="px-4 py-3">{s.note}</p></Section>}
+      <Section>
+        <Row icon={Trash2} iconColor="var(--color-danger)" title="Training löschen" destructive onClick={async () => { await db.sessions.delete(id); pop() }} />
+      </Section>
+    </Screen>
+  )
+}
+
+// ---------------------------------------------------------------------------
+const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25]
+export function platesFor(total: number, bar: number): number[] {
+  let side = Math.max(0, (total - bar) / 2)
+  const out: number[] = []
+  for (const p of PLATES) {
+    while (side >= p - 1e-9) {
+      out.push(p)
+      side = Math.round((side - p) * 100) / 100
+    }
+  }
+  return out
+}
+
+export function ToolsScreen() {
+  const [w, setW] = useState(60)
+  const [r, setR] = useState(5)
+  const [total, setTotal] = useState(80)
+  const [bar, setBar] = useState(20)
+  const orm = oneRepMax(w, r)
+  const plates = platesFor(total, bar)
+  return (
+    <Screen title="Rechner" back="Training">
+      <Section title="Maximalkraft (1RM)" footer="Geschätzt nach der Epley-Formel. Am genauesten bei 2 bis 10 Wiederholungen.">
+        <div className="flex items-center justify-between px-4 py-2.5"><span>Gewicht</span><Stepper value={w} step={2.5} max={500} format={(v) => `${v} kg`} onChange={setW} /></div>
+        <div className="flex items-center justify-between px-4 py-2.5"><span>Wiederholungen</span><Stepper value={r} min={1} max={20} onChange={setR} /></div>
+        <div className="px-4 py-4 text-center">
+          <div className="num text-[44px] font-bold leading-none">{orm} kg</div>
+          <div className="mt-2 grid grid-cols-4 gap-2 text-[13px] text-[color:var(--ink-2)]">
+            {[90, 80, 70, 60].map((p) => (
+              <div key={p} className="rounded-[10px] bg-[var(--fill)] py-1.5"><div className="num text-[16px] font-semibold text-[color:var(--ink)]">{Math.round(orm * p) / 100}</div>{p}%</div>
+            ))}
+          </div>
+        </div>
+      </Section>
+      <Section title="Hantelscheiben" footer="Scheiben pro Seite.">
+        <div className="flex items-center justify-between px-4 py-2.5"><span>Zielgewicht</span><Stepper value={total} step={2.5} min={bar} max={400} format={(v) => `${v} kg`} onChange={setTotal} /></div>
+        <div className="flex items-center justify-between px-4 py-2.5"><span>Stange</span><Stepper value={bar} step={5} min={5} max={25} format={(v) => `${v} kg`} onChange={setBar} /></div>
+        <div className="flex min-h-20 flex-wrap items-center justify-center gap-1.5 px-4 py-4">
+          {plates.length ? plates.map((p, i) => (
+            <span key={i} className="num grid place-items-center rounded-[6px] bg-[var(--ink)] font-bold text-[color:var(--bg)]" style={{ height: 28 + p * 1.6, width: 30, fontSize: 12 }}>{p}</span>
+          )) : <span className="text-[color:var(--ink-2)]">Nur die Stange</span>}
+        </div>
+      </Section>
+    </Screen>
+  )
+}

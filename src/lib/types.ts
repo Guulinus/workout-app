@@ -1,0 +1,204 @@
+// ---------- Profile ----------
+export type Sex = 'male' | 'female'
+export type Goal = 'muscle' | 'fatloss' | 'strength' | 'fitness' | 'endurance'
+export type Experience = 'beginner' | 'intermediate' | 'advanced'
+export type Activity = 'sedentary' | 'light' | 'moderate' | 'active' | 'very'
+export type Limitation = 'knee' | 'back' | 'shoulder' | 'wrist' | 'impact'
+
+export type Equipment =
+  | 'bodyweight'
+  | 'pullupbar'
+  | 'dumbbell'
+  | 'barbell'
+  | 'bench'
+  | 'kettlebell'
+  | 'bands'
+  | 'cable'
+  | 'machine'
+  | 'ezbar'
+  | 'medball'
+  | 'ball'
+  | 'rope'
+
+export interface Profile {
+  id: 'me'
+  name: string
+  sex: Sex
+  birthYear: number
+  heightCm: number
+  weightKg: number
+  goal: Goal
+  experience: Experience
+  activity: Activity
+  daysPerWeek: number
+  minutesPerSession: number
+  equipment: Equipment[]
+  /** Heaviest dumbbell available (kg), helps cap suggestions */
+  maxDumbbellKg?: number
+  limitations: Limitation[]
+  createdAt: number
+}
+
+// ---------- Exercises ----------
+export type Pattern =
+  | 'push_h'
+  | 'push_v'
+  | 'pull_h'
+  | 'pull_v'
+  | 'squat'
+  | 'hinge'
+  | 'lunge'
+  | 'core'
+  | 'biceps'
+  | 'triceps'
+  | 'shoulders'
+  | 'chest_iso'
+  | 'legs_iso'
+  | 'calves'
+  | 'conditioning'
+  | 'mobility'
+
+export type LoadType = 'weight' | 'bodyweight' | 'time'
+
+export interface RawExercise {
+  id: string
+  name: string
+  level: 'beginner' | 'intermediate' | 'expert'
+  mechanic: 'compound' | 'isolation' | null
+  force: 'push' | 'pull' | 'static' | null
+  equipment: string | null
+  category: string
+  primary: string[]
+  secondary: string[]
+  steps: string[]
+  images: number
+}
+
+export interface Exercise extends RawExercise {
+  /** German display name (falls back to English name) */
+  title: string
+  pattern?: Pattern
+  requires: Equipment[]
+  load: LoadType
+  avoid: Limitation[]
+  /** Bodyweight progression ladder: id of the easier / harder variant */
+  easier?: string
+  harder?: string
+  /** German steps + common mistakes for curated exercises */
+  stepsDe?: string[]
+  mistakesDe?: string[]
+  /** Core lift = stays the same over a whole block */
+  core?: boolean
+  /** Can be counted with the camera */
+  camera?: 'pushup' | 'squat'
+  curated: boolean
+  /** Custom exercise created by the user */
+  custom?: boolean
+}
+
+// ---------- Plan ----------
+export interface PlanExercise {
+  exerciseId: string
+  sets: number
+  repMin: number
+  repMax: number
+  /** For time-based exercises: seconds */
+  seconds?: number
+  restSec: number
+  /** Suggested weight for next session (kg) */
+  weightKg?: number
+  pattern?: Pattern
+}
+
+export interface PlanDay {
+  id: string
+  name: string
+  focus: string
+  exercises: PlanExercise[]
+}
+
+export type Split = 'fullbody' | 'upperlower' | 'ppl'
+
+export interface Plan {
+  id: string
+  createdAt: number
+  split: Split
+  /** 1-based block counter. Accessories rotate per block. */
+  block: number
+  /** Week within block, 1-based. Last week is a deload. */
+  week: number
+  blockLength: number
+  days: PlanDay[]
+  /** index of the next day to train */
+  nextDay: number
+  active: 1 | 0
+}
+
+// ---------- Sessions ----------
+export interface SetLog {
+  reps: number
+  weightKg?: number
+  seconds?: number
+  done: boolean
+  rpe?: number
+  /** counted with camera */
+  camera?: boolean
+  formScore?: number
+}
+
+export interface SessionExercise {
+  exerciseId: string
+  target: PlanExercise
+  sets: SetLog[]
+  note?: string
+}
+
+export type Feedback = 'easy' | 'right' | 'hard'
+
+export interface Session {
+  id: string
+  planId?: string
+  dayId?: string
+  dayName: string
+  startedAt: number
+  endedAt?: number
+  exercises: SessionExercise[]
+  feedback?: Feedback
+  readiness?: number
+  deload?: boolean
+  note?: string
+}
+
+// ---------- Settings ----------
+export type ThemeMode = 'auto' | 'light' | 'dark'
+export interface Settings {
+  id: 'app'
+  theme: ThemeMode
+  accent: string
+  units: 'kg' | 'lb'
+  voice: boolean
+  sounds: boolean
+  autoRest: boolean
+  restDefaultSec: number
+  geminiKey?: string
+  geminiModel: string
+  waterGoalMl: number
+  kcalTarget?: number
+  proteinTarget?: number
+  carbsTarget?: number
+  fatTarget?: number
+}
+
+// ---------- Body ----------
+export interface WeightEntry {
+  id: string
+  date: string // YYYY-MM-DD
+  kg: number
+}
+
+export interface Readiness {
+  date: string
+  sleep: number // 1..5
+  energy: number // 1..5
+  soreness: number // 1..5 (5 = no soreness)
+}

@@ -1,0 +1,162 @@
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
+import { db } from '@/db/db'
+import { uid, todayKey } from '@/lib/id'
+import type { Exercise, Feedback, Plan, PlanExercise, Session, SessionExercise, SetLog } from '@/lib/types'
+import { adjustForDay, advancePlan, progressExercise, readinessScore } from '@/features/plan/progression'
+import { isDeloadWeek, nextBlock } from '@/features/plan/generator'
+
+export interface ProgressNote {
+  exerciseId: string
+  title: string
+  message: string
+}
+
+/** Last logged sets for an exercise (for "Letztes Mal" and pre-filling). */
+export async function lastPerformance(exerciseId: string): Promise<SetLog[] | undefined> {
+  const sessions = await db.sessions.orderBy('startedAt').reverse().limit(60).toArray()
+  for (const s of sessions) {
+    const e = s.exercises.find((x) => x.exerciseId === exerciseId && x.sets.some((st) => st.done))
+    if (e) return e.sets.filter((st) => st.done)
+  }
+  return undefined
+}
+
+function initialSets(t: PlanExercise, ex: Exercise | undefined, last?: SetLog[]): SetLog[] {
+  return Array.from({ length: t.sets }, (_, i) => ({
+    reps: ex?.load === 'time' ? 1 : (last?.[i]?.reps ?? t.repMin),
+    weightKg: ex?.load === 'weight' ? (t.weightKg ?? last?.[i]?.weightKg ?? 0) : undefined,
+    seconds: ex?.load === 'time' ? (t.seconds ?? 30) : undefined,
+    done: false,
+  }))
+}
+
+export async function buildSession(plan: Plan, dayId: string, catalog: Map<string, Exercise>): Promise<Session> {
+  const day = plan.days.find((d) => d.id === dayId) ?? plan.days[plan.nextDay]
+  const r = await db.readiness.get(todayKey())
+  const readiness = r ? readinessScore(r.sleep, r.energy, r.soreness) : undefined
+  const deload = isDeloadWeek(plan)
+  const exercises: SessionExercise[] = []
+  for (const pe of day.exercises) {
+    const target = adjustForDay(pe, { deload, readiness })
+    const ex = catalog.get(pe.exerciseId)
+    const last = await lastPerformance(pe.exerciseId)
+    exercises.push({ exerciseId: pe.exerciseId, target, sets: initialSets(target, ex, last) })
+  }
+  return { id: uid(), planId: plan.id, dayId: day.id, dayName: day.name, startedAt: Date.now(), exercises, readiness, deload }
+}
+
+export function freeSession(): Session {
+  return { id: uid(), dayName: 'Freies Training', startedAt: Date.now(), exercises: [] }
+}
+
+export function newExerciseEntry(ex: Exercise, restSec: number): SessionExercise {
+  const target: PlanExercise = { exerciseId: ex.id, sets: 3, repMin: 8, repMax: 12, restSec, seconds: ex.load === 'time' ? 30 : undefined }
+  return { exerciseId: ex.id, target, sets: initialSets(target, ex) }
+}
+
+/**
+ * Save the session, apply progression to the plan and move to the next day.
+ * Returns human readable progress notes for the summary screen.
+ */
+export async function completeSession(session: Session, feedback: Feedback, catalog: Map<string, Exercise>): Promise<ProgressNote[]> {
+  const finished: Session = { ...session, endedAt: Date.now(), feedback }
+  const notes: ProgressNote[] = []
+  await db.transaction('rw', [db.sessions, db.plans, db.profile], async () => {
+    await db.sessions.put(finished)
+    if (!session.planId || !session.dayId) return
+    const plan = await db.plans.get(session.planId)
+    if (!plan) return
+    const day = plan.days.find((d) => d.id === session.dayId)
+    if (day && !session.deload) {
+      day.exercises = day.exercises.map((pe) => {
+        const logged = session.exercises.find((e) => e.exerciseId === pe.exerciseId)
+        const ex = catalog.get(pe.exerciseId)
+        if (!logged || !ex) return pe
+        const res = progressExercise(pe, ex, logged.sets, feedback)
+        if (res.message) notes.push({ exerciseId: pe.exerciseId, title: ex.title, message: res.message })
+        if (res.swapTo && catalog.get(res.swapTo)) {
+          const nx = catalog.get(res.swapTo)!
+          notes[notes.length - 1] = { exerciseId: nx.id, title: ex.title, message: `${res.message}: ${nx.title}` }
+          return { ...res.next, exerciseId: nx.id }
+        }
+        return res.next
+      })
+    }
+    const adv = advancePlan(plan)
+    let updated = adv.plan
+    if (adv.blockDone) {
+      const profile = await db.profile.get('me')
+      if (profile) {
+        updated = nextBlock(updated, profile, catalog)
+        notes.push({ exerciseId: '', title: 'Neuer Block', message: `Block ${updated.block} startet: neue Zusatzübungen, gleiche Grundübungen.` })
+      }
+    }
+    await db.plans.put(updated)
+  })
+  return notes
+}
+
+// ---------- persisted state of the running workout ----------
+interface WorkoutState {
+  session: Session | null
+  current: number
+  restUntil: number | null
+  restTotal: number
+  start: (s: Session) => void
+  setCurrent: (i: number) => void
+  updateSet: (ei: number, si: number, patch: Partial<SetLog>) => void
+  addSet: (ei: number) => void
+  removeSet: (ei: number, si: number) => void
+  addExercise: (e: SessionExercise) => void
+  replaceExercise: (ei: number, e: SessionExercise) => void
+  removeExercise: (ei: number) => void
+  startRest: (sec: number) => void
+  adjustRest: (deltaSec: number) => void
+  stopRest: () => void
+  discard: () => void
+}
+
+export const useWorkout = create<WorkoutState>()(
+  persist(
+    (set) => ({
+      session: null,
+      current: 0,
+      restUntil: null,
+      restTotal: 0,
+      start: (s) => set({ session: s, current: 0, restUntil: null }),
+      setCurrent: (i) => set({ current: i }),
+      updateSet: (ei, si, patch) =>
+        set((st) => {
+          if (!st.session) return st
+          const exercises = st.session.exercises.map((e, i) => (i !== ei ? e : { ...e, sets: e.sets.map((s, j) => (j !== si ? s : { ...s, ...patch })) }))
+          return { session: { ...st.session, exercises } }
+        }),
+      addSet: (ei) =>
+        set((st) => {
+          if (!st.session) return st
+          const exercises = st.session.exercises.map((e, i) => {
+            if (i !== ei) return e
+            const last = e.sets[e.sets.length - 1]
+            return { ...e, sets: [...e.sets, { ...(last ?? { reps: e.target.repMin }), done: false }] }
+          })
+          return { session: { ...st.session, exercises } }
+        }),
+      removeSet: (ei, si) =>
+        set((st) => {
+          if (!st.session) return st
+          const exercises = st.session.exercises.map((e, i) => (i !== ei ? e : { ...e, sets: e.sets.filter((_, j) => j !== si) }))
+          return { session: { ...st.session, exercises } }
+        }),
+      addExercise: (e) => set((st) => (st.session ? { session: { ...st.session, exercises: [...st.session.exercises, e] }, current: st.session.exercises.length } : st)),
+      replaceExercise: (ei, e) => set((st) => (st.session ? { session: { ...st.session, exercises: st.session.exercises.map((x, i) => (i === ei ? e : x)) } } : st)),
+      removeExercise: (ei) =>
+        set((st) => (st.session ? { session: { ...st.session, exercises: st.session.exercises.filter((_, i) => i !== ei) }, current: Math.max(0, Math.min(st.current, st.session.exercises.length - 2)) } : st)),
+      startRest: (sec) => set({ restUntil: Date.now() + sec * 1000, restTotal: sec }),
+      adjustRest: (d) => set((st) => (st.restUntil ? { restUntil: st.restUntil + d * 1000, restTotal: Math.max(1, st.restTotal + d) } : st)),
+      stopRest: () => set({ restUntil: null }),
+      discard: () => set({ session: null, current: 0, restUntil: null }),
+    }),
+    { name: 'forge-active-workout' },
+  ),
+)
