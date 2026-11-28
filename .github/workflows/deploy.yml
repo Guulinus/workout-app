@@ -28,6 +28,8 @@ jobs:
       - run: npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
+          # shared food-photo AI key, stored as a repository secret (never in the code)
+          VITE_OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

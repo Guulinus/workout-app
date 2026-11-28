@@ -14,7 +14,7 @@ import { Button, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, cx 
 import { BarcodeScanner } from './BarcodeScanner'
 import { AlternativesCard } from './AlternativesCard'
 import { fileToBitmap, preloadFoodModel, recognizeFood, type Guess } from './foodAi'
-import { AiError, analyzeFoodPhoto, toDataUrl, type AiItem, type AiResult } from './cloudAi'
+import { AiError, SHARED_KEY, analyzeFoodPhoto, effectiveKey, toDataUrl, type AiItem, type AiResult } from './cloudAi'
 import { healthReport } from './health'
 import { MEALS, fmt, forAmount, kcalFromMacros, makeEntry, mealForTime, sumEntries } from './nutrients'
 import { OffError, fetchByBarcode, searchProducts } from './off'
@@ -407,7 +407,7 @@ function AiItemsCard({ result, onAdd }: { result: AiResult; onAdd: (items: AiIte
 
 function PhotoTab({ onPick, onAddItems }: { onPick: (f: Food) => void; onAddItems: (items: AiItem[]) => void }) {
   const push = useNav((s) => s.push)
-  const key = useSettings().openrouterKey
+  const key = effectiveKey(useSettings().openrouterKey)
   const camRef = useRef<HTMLInputElement>(null)
   const libRef = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<string | null>(null)
@@ -744,8 +744,8 @@ export function NutritionGoalsScreen() {
       <Section>
         <div className="flex items-center justify-between px-4 py-2.5"><span>Wasser</span><Stepper value={s.waterGoalMl} step={250} min={1000} max={6000} format={(v) => `${fmt(v / 1000, 2)} l`} onChange={(v) => saveSettings({ waterGoalMl: v })} /></div>
       </Section>
-      <Section title="Foto-KI" footer={s.openrouterKey ? 'Verbunden. Fotos werden zur Analyse an OpenRouter geschickt. Der Key bleibt nur auf diesem Gerät gespeichert.' : 'Kostenlos: Erstelle auf openrouter.ai einen Account (nur E-Mail), erzeuge unter „Keys“ einen Key und füge ihn hier ein. Ohne Key läuft die einfachere Erkennung auf dem Handy.'}>
-        <TextField label="API-Key" type="password" value={s.openrouterKey ?? ''} onChange={(v) => saveSettings({ openrouterKey: v.trim() || undefined })} placeholder="sk-or-…" />
+      <Section title="Foto-KI" footer={s.openrouterKey ? 'Eigener Key aktiv. Fotos werden zur Analyse an OpenRouter geschickt. Der Key bleibt nur auf diesem Gerät gespeichert.' : SHARED_KEY ? 'Die Foto-KI ist bereits eingerichtet und für alle aktiv. Optional kannst du einen eigenen Key eintragen, dann hast du dein eigenes Tageslimit.' : 'Kostenlos: Erstelle auf openrouter.ai einen Account (nur E-Mail), erzeuge unter „Keys“ einen Key und füge ihn hier ein. Ohne Key läuft die einfachere Erkennung auf dem Handy.'}>
+        <TextField label="API-Key" type="password" value={s.openrouterKey ?? ''} onChange={(v) => saveSettings({ openrouterKey: v.trim() || undefined })} placeholder={SHARED_KEY ? 'Optional' : 'sk-or-…'} />
       </Section>
       {profile && (
         <Section footer="Berechnet aus Grösse, Gewicht, Alter, Aktivität und Ziel.">

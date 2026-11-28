@@ -1,6 +1,17 @@
 // Food photo analysis with a free vision model on OpenRouter.
 // The user's own key is stored only on the device (settings) and sent only to OpenRouter.
 
+/**
+ * Shared key injected at build time from the GitHub secret OPENROUTER_KEY
+ * (never stored in the repository). Empty when not configured.
+ */
+export const SHARED_KEY: string = import.meta.env.VITE_OPENROUTER_KEY ?? ''
+
+/** Own key from the settings wins over the shared one. */
+export function effectiveKey(own?: string): string | undefined {
+  return own?.trim() || SHARED_KEY || undefined
+}
+
 export interface AiItem {
   name: string
   grams: number
