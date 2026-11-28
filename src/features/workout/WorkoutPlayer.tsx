@@ -12,6 +12,7 @@ import { targetLabel } from '@/features/training/TrainingScreens'
 import { Button, Row, Section, Sheet, cx } from '@/ui'
 import { db } from '@/db/db'
 import { CameraCounter } from '@/features/camera/CameraCounter'
+import { haptic } from '@/lib/haptics'
 import { buildSession, completeSession, freeSession, lastPerformance, newExerciseEntry, useWorkout, type ProgressNote } from './workoutStore'
 
 function NumInput({ value, onChange, step = 1, label, done }: { value: number | undefined; onChange: (v: number) => void; step?: number; label: string; done?: boolean }) {
@@ -175,6 +176,7 @@ export function WorkoutPlayer() {
       return
     }
     w.updateSet(w.current, si, { done: true })
+    haptic('medium')
     // carry weight / reps forward into the following open sets
     cur.sets.forEach((x, j) => {
       if (j > si && !x.done) {

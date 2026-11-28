@@ -30,6 +30,8 @@ export type Route =
   | { name: 'records' }
   | { name: 'photos' }
   | { name: 'timer' }
+  | { name: 'settings' }
+  | { name: 'ranks' }
 
 /** A screen in a tab's stack. `k` is a stable key for animations. */
 export interface Entry {

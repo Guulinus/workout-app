@@ -1,4 +1,5 @@
-import { Database, Download, Dumbbell, Info, Palette, Smartphone, Timer, Trash2, Upload, User } from 'lucide-react'
+import { ChevronRight, Download, Dumbbell, Settings, Smartphone, Trash2, Upload } from 'lucide-react'
+import { RankCard } from '@/features/progress/RankViews'
 import { useRef, useState } from 'react'
 import { useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -20,47 +21,43 @@ export function ProfileScreen() {
   if (!profile) return <Screen title="Profil">{null}</Screen>
   const m = macroTargets(profile)
   return (
-    <Screen title="Profil">
-      <div className="mx-4 mt-2 flex items-center gap-4 rounded-[18px] bg-[var(--surface)] p-4 shadow-[var(--shadow-soft)]">
+    <Screen title="Profil" right={<button aria-label="Einstellungen" onClick={() => push({ name: 'settings' })} className="press p-2 text-[color:var(--accent)]"><Settings size={22} /></button>}>
+      <button onClick={() => push({ name: 'editProfile' })} className="press mx-4 mt-2 flex w-[calc(100%-2rem)] items-center gap-4 rounded-[22px] bg-[var(--surface)] p-4 text-left shadow-[var(--shadow-soft)]">
         <div className="title-round grid h-16 w-16 place-items-center rounded-full bg-[var(--accent)] text-[28px] font-bold text-white">{(profile.name || 'Du').slice(0, 1).toUpperCase()}</div>
         <div className="min-w-0 flex-1">
           <div className="truncate text-[20px] font-semibold">{profile.name || 'Dein Profil'}</div>
           <div className="text-[15px] text-[color:var(--ink-2)]">{age(profile)} Jahre, {profile.heightCm} cm, {profile.weightKg} kg</div>
         </div>
-      </div>
+        <ChevronRight size={20} className="text-[color:var(--ink-3)]" />
+      </button>
+      <RankCard />
       {!standalone && (
         <div className="mx-4 mt-4 flex gap-3 rounded-[16px] bg-[color-mix(in_srgb,var(--color-sky)_12%,transparent)] p-4">
           <Smartphone size={22} className="mt-0.5 shrink-0 text-[color:var(--color-sky)]" />
-          <p className="text-[15px] leading-snug">Als App installieren: In Safari auf das Teilen-Symbol tippen und „Zum Home-Bildschirm“ wählen. Dann startet Forge im Vollbild und funktioniert offline.</p>
+          <p className="text-[15px] leading-snug">Als App installieren: In Safari auf das Teilen-Symbol tippen und „Zum Home-Bildschirm“ wählen.</p>
         </div>
       )}
-      <Section>
-        <Row icon={User} iconColor="var(--accent)" title="Persönliche Daten" chevron onClick={() => push({ name: 'editProfile' })} />
-        <Row icon={Dumbbell} iconColor="var(--color-ember)" title="Equipment" value={`${profile.equipment.length - 1}`} chevron onClick={() => push({ name: 'equipment' })} />
-        <Row icon={Timer} iconColor="var(--color-plum)" title="Training" chevron onClick={() => push({ name: 'trainingSettings' })} />
-        <Row icon={Palette} iconColor="var(--color-sky)" title="Darstellung" chevron onClick={() => push({ name: 'appearance' })} />
-        <Row icon={Database} iconColor="var(--color-sage)" title="Daten und Backup" chevron onClick={() => push({ name: 'data' })} />
-      </Section>
       <h2 className="mx-8 mb-1.5 mt-6 text-[13px] font-medium text-[color:var(--ink-2)]">Dein Bedarf</h2>
-      <div className="mx-4 grid grid-cols-2 gap-2.5">
+      <div className="mx-4 grid grid-cols-3 gap-2">
         {[
-          ['Tagesziel', `${m.kcal}`, 'kcal'],
-          ['Protein', `${m.protein}`, 'g pro Tag'],
-          ['Grundumsatz', `${bmr(profile)}`, 'kcal in Ruhe'],
-          ['Gesamtumsatz', `${tdee(profile)}`, 'kcal mit Alltag'],
-          ['BMI', `${bmi(profile)}`, ''],
-          ['Kohlenh. / Fett', `${m.carbs} / ${m.fat}`, 'g pro Tag'],
-        ].map(([k, v, u]) => (
-          <div key={k} className="rounded-[14px] bg-[var(--surface)] px-4 py-3 shadow-[var(--shadow-soft)]">
-            <div className="text-[13px] text-[color:var(--ink-2)]">{k}</div>
-            <div className="num text-[20px] font-bold leading-tight">{v} <span className="text-[13px] font-medium text-[color:var(--ink-3)]">{u}</span></div>
+          ['Kalorien', `${m.kcal}`],
+          ['Protein', `${m.protein} g`],
+          ['BMI', `${bmi(profile)}`],
+          ['Kohlenh.', `${m.carbs} g`],
+          ['Fett', `${m.fat} g`],
+          ['Umsatz', `${tdee(profile)}`],
+        ].map(([k, v]) => (
+          <div key={k} className="rounded-[14px] bg-[var(--surface)] px-3 py-2.5 shadow-[var(--shadow-soft)]">
+            <div className="text-[12px] text-[color:var(--ink-2)]">{k}</div>
+            <div className="num text-[18px] font-bold leading-tight">{v}</div>
           </div>
         ))}
       </div>
-      <p className="mx-8 mt-1.5 text-[13px] text-[color:var(--ink-3)]">Berechnet nach Mifflin-St Jeor mit deinem Aktivitätslevel und Ziel. Anpassen unter Ernährung → Ziele.</p>
-      <Section footer="Forge ist kostenlos und speichert alles nur auf deinem Gerät. Übungsdaten: free-exercise-db (Public Domain).">
-        <Row icon={Info} iconColor="var(--ink-3)" title="Version" value="0.5" chevron onClick={() => push({ name: 'display' })} />
+      <Section>
+        <Row icon={Dumbbell} iconColor="var(--color-ember)" title="Equipment" value={`${profile.equipment.length - 1}`} chevron onClick={() => push({ name: 'equipment' })} />
+        <Row icon={Settings} iconColor="var(--ink-3)" title="Einstellungen" subtitle="Darstellung, Startseite, Training, Kamera, Backup" chevron onClick={() => push({ name: 'settings' })} />
       </Section>
+      <p className="mx-8 mt-3 text-[12px] text-[color:var(--ink-3)]">Grundumsatz {bmr(profile)} kcal. Forge ist kostenlos und speichert alles nur auf deinem Gerät.</p>
     </Screen>
   )
 }

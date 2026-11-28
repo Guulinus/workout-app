@@ -187,6 +187,7 @@ export interface Session {
 
 // ---------- Settings ----------
 export type ThemeMode = 'auto' | 'light' | 'dark'
+export type TodayCard = 'rings' | 'next' | 'rank' | 'readiness' | 'nutrition' | 'badges'
 export interface Settings {
   id: 'app'
   theme: ThemeMode
@@ -203,6 +204,18 @@ export interface Settings {
   /** fine-tuning of the top / bottom bars in px */
   adjTop?: number
   adjBottom?: number
+  /** haptic feedback on taps */
+  haptics?: boolean
+  /** camera: coloured flash of the frame per rep */
+  repFlash?: boolean
+  /** camera: draw the skeleton */
+  showSkeleton?: boolean
+  /** camera: speak the rep count */
+  voiceCount?: boolean
+  /** show labels under the tab icons */
+  tabLabels?: boolean
+  /** cards on the Today screen, in order (missing = hidden) */
+  todayCards?: TodayCard[]
   waterGoalMl: number
   kcalTarget?: number
   proteinTarget?: number

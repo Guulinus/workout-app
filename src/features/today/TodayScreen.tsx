@@ -1,6 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Play, RotateCcw, Timer } from 'lucide-react'
-import { useActivePlan, useCatalog, useProfile } from '@/app/hooks'
+import { useActivePlan, useCatalog, useProfile, useSettings } from '@/app/hooks'
+import { Fragment, type ReactNode } from 'react'
+import type { TodayCard } from '@/lib/types'
+import { DEFAULT_TODAY } from '@/features/profile/SettingsScreen'
+import { RankCard } from '@/features/progress/RankViews'
+import { useBadges } from '@/features/progress/ProgressScreen'
+import { goTo } from '@/app/nav'
+import { Award, Utensils } from 'lucide-react'
 import { useNav } from '@/app/nav'
 import { db } from '@/db/db'
 import { todayKey } from '@/lib/id'
@@ -66,6 +73,7 @@ function ReadinessCard() {
 }
 
 export function TodayScreen() {
+  const settings = useSettings()
   const profile = useProfile()
   const plan = useActivePlan()
   const catalog = useCatalog()
@@ -97,10 +105,8 @@ export function TodayScreen() {
   const trainedDays = new Set(thisWeek.map((s) => (new Date(s.startedAt).getDay() + 6) % 7))
   const todayIdx = (new Date().getDay() + 6) % 7
 
-  return (
-    <Screen title={profile?.name ? `${greeting}, ${profile.name}` : greeting}>
-      <p className="-mt-1 px-5 text-[15px] text-[color:var(--ink-2)]">{new Date().toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-
+  const cards: Record<TodayCard, ReactNode> = {
+    rings: (
       <section className="mx-4 mt-4 rounded-[22px] bg-[var(--surface)] p-5 shadow-[var(--shadow-soft)]">
         <div className="flex items-center gap-5">
           <Rings
@@ -141,7 +147,9 @@ export function TodayScreen() {
         </div>
         {streak > 0 && <p className="mt-4 text-[14px] text-[color:var(--ink-2)]">{streak === 1 ? 'Wochenziel erreicht.' : `${streak} Wochen in Folge dein Ziel erreicht.`}</p>}
       </section>
-
+    ),
+    next: (
+      <>
       {running ? (
         <section className="mx-4 mt-4 rounded-[22px] bg-[var(--accent)] p-5 text-white">
           <div className="text-[14px] font-medium opacity-85">Läuft gerade</div>
@@ -179,7 +187,61 @@ export function TodayScreen() {
         )
       )}
 
-      <ReadinessCard />
+      </>
+    ),
+    readiness: <ReadinessCard />,
+    rank: <RankCard />,
+    nutrition: <NutritionMini />,
+    badges: <NextBadge />,
+  }
+  const order = settings.todayCards ?? DEFAULT_TODAY
+  return (
+    <Screen title={profile?.name ? `${greeting}, ${profile.name}` : greeting}>
+      <p className="-mt-1 px-5 text-[15px] text-[color:var(--ink-2)]">{new Date().toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+
+      {order.map((id) => <Fragment key={id}>{cards[id]}</Fragment>)}
     </Screen>
+  )
+}
+
+function NutritionMini() {
+  const t = useTargets()
+  const food = useDayTotals(todayKey()).totals
+  const pct = (v: number, max: number) => `${Math.min(100, Math.round((v / Math.max(1, max)) * 100))}%`
+  return (
+    <section className="mx-4 mt-4 rounded-[22px] bg-[var(--surface)] p-5 shadow-[var(--shadow-soft)]">
+      <div className="flex items-center justify-between">
+        <span className="text-[14px] font-medium text-[color:var(--ink-2)]">Ernährung heute</span>
+        <button onClick={() => goTo('nutrition', { name: 'addFood', meal: 'snack', date: todayKey(), mode: 'search' })} className="press flex items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--color-sage)_16%,transparent)] px-3 py-1.5 text-[14px] font-semibold text-[color:var(--color-sage)]">
+          <Utensils size={15} /> Eintragen
+        </button>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-4">
+        {([['Kalorien', food.kcal, t.kcal, 'kcal', 'var(--color-sage)'], ['Protein', food.protein, t.protein, 'g', 'var(--color-ember)']] as const).map(([l, v, max, u, c]) => (
+          <div key={l}>
+            <div className="num text-[22px] font-bold leading-none">{Math.round(v)}<span className="text-[14px] font-semibold text-[color:var(--ink-3)]">/{max} {u}</span></div>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${c} 18%, transparent)` }}><div className="h-full rounded-full" style={{ width: pct(v, max), background: c }} /></div>
+            <div className="mt-1 text-[12px] text-[color:var(--ink-3)]">{l}</div>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function NextBadge() {
+  const badges = useBadges()
+  const next = badges.filter((b) => !b.unlocked).sort((a, b) => b.progress - a.progress)[0]
+  if (!next) return null
+  return (
+    <button onClick={() => goTo('progress', { name: 'badges' })} className="press mx-4 mt-4 flex w-[calc(100%-2rem)] items-center gap-4 rounded-[22px] bg-[var(--surface)] p-5 text-left shadow-[var(--shadow-soft)]">
+      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--color-sun)_18%,transparent)] text-[color:var(--color-sun)]"><Award size={24} /></span>
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] text-[color:var(--ink-2)]">Nächstes Abzeichen</div>
+        <div className="truncate text-[17px] font-semibold">{next.title}</div>
+        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--fill)]"><div className="h-full rounded-full bg-[var(--color-sun)]" style={{ width: `${Math.round(next.progress * 100)}%` }} /></div>
+        <div className="mt-1 text-[12px] text-[color:var(--ink-3)]">{next.text}</div>
+      </div>
+    </button>
   )
 }

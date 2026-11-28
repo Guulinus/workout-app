@@ -4,6 +4,7 @@ import { create } from 'zustand'
 import { DEFAULT_SETTINGS, db } from '@/db/db'
 import { loadCatalog } from '@/lib/exercises'
 import type { Exercise, Settings } from '@/lib/types'
+import { setHapticsEnabled } from '@/lib/haptics'
 
 export function useProfile() {
   return useLiveQuery(() => db.profile.get('me'), [], null)
@@ -69,6 +70,7 @@ export function useApplyTheme(settings: Settings) {
     return () => mq.removeEventListener('change', on)
   }, [])
   const dark = theme === 'dark' || (theme === 'auto' && systemDark)
+  useEffect(() => setHapticsEnabled(settings.haptics !== false), [settings.haptics])
   useEffect(() => {
     const root = document.documentElement
     root.style.setProperty('--adj-top', `${settings.adjTop ?? 0}px`)

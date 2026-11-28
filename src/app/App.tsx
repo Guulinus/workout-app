@@ -10,10 +10,14 @@ import { ExerciseDetail } from '@/features/exercises/ExerciseDetail'
 import { WorkoutPlayer } from '@/features/workout/WorkoutPlayer'
 import { BadgesScreen, PhotosScreen, ProgressScreen, RecordsScreen } from '@/features/progress/ProgressScreen'
 import { TimerScreen } from '@/features/training/TimerScreen'
+import { SettingsScreen } from '@/features/profile/SettingsScreen'
+import { RanksScreen } from '@/features/progress/RankViews'
+import { useSettings as useAppSettings } from './hooks'
 import { AddFoodScreen, FoodScreen, NutritionGoalsScreen, NutritionScreen } from '@/features/nutrition/NutritionScreens'
 import { MealPlanScreen, RecipeEditScreen, RecipeScreen, RecipesScreen, ShoppingScreen } from '@/features/mealplan/MealPlanScreens'
 import { AppearanceScreen, DataScreen, DisplayInfoScreen, EditProfileScreen, EquipmentScreen, ProfileScreen, TrainingSettingsScreen } from '@/features/profile/ProfileScreens'
 import { useWorkout } from '@/features/workout/workoutStore'
+import { haptic } from '@/lib/haptics'
 import { cx } from '@/ui'
 
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
@@ -93,6 +97,10 @@ function RouteView({ route, tab }: { route: Route; tab: Tab }) {
       return <PhotosScreen />
     case 'timer':
       return <TimerScreen />
+    case 'settings':
+      return <SettingsScreen />
+    case 'ranks':
+      return <RanksScreen />
   }
 }
 
@@ -152,9 +160,10 @@ function TabBar() {
   const { tab, setTab } = useNav()
   const running = useWorkout((s) => s.session)
   const openWorkout = useNav((s) => s.openWorkout)
+  const labels = useAppSettings().tabLabels !== false
   return (
     <div className="tabbar pointer-events-none absolute inset-x-0 z-30 flex flex-col items-stretch gap-2 px-4">
-      {running && (
+      {running && tab !== 'today' && (
         <button
           onClick={() => openWorkout({})}
           className="glass press pointer-events-auto mx-auto flex h-12 w-full max-w-md items-center gap-3 rounded-full px-5 text-left"
@@ -170,7 +179,7 @@ function TabBar() {
           return (
             <button
               key={t.id}
-              onClick={() => setTab(t.id)}
+              onClick={() => { if (tab !== t.id) haptic(); setTab(t.id) }}
               className={cx(
                 'relative flex flex-1 flex-col items-center justify-center gap-[3px] rounded-full transition-colors duration-200',
                 active ? 'text-[color:var(--accent)]' : 'text-[color:var(--ink)]',
@@ -178,8 +187,8 @@ function TabBar() {
               aria-current={active ? 'page' : undefined}
             >
               {active && <motion.span layoutId="tab-pill" className="absolute inset-0 rounded-full bg-[var(--fill)]" transition={{ type: 'spring', damping: 30, stiffness: 400 }} />}
-              <t.icon size={22} strokeWidth={active ? 2.3 : 1.9} className="relative" />
-              <span className="relative text-[10px] font-semibold leading-none">{t.label}</span>
+              <t.icon size={labels ? 22 : 25} strokeWidth={active ? 2.3 : 1.9} className="relative" />
+              {labels ? <span className="relative text-[10px] font-semibold leading-none">{t.label}</span> : <span className="sr-only">{t.label}</span>}
             </button>
           )
         })}

@@ -11,6 +11,7 @@ import { ExerciseImage } from '@/features/exercises/ExerciseImage'
 import { ExerciseRow, LibraryScreen } from '@/features/exercises/LibraryScreen'
 import { GOALS } from '@/features/onboarding/Onboarding'
 import { formatDuration } from '@/lib/device'
+import { haptic } from '@/lib/haptics'
 import { ReminderSection } from './ReminderSection'
 import { Button, Empty, Row, Screen, Section, Segmented, Sheet, Stepper } from '@/ui'
 
@@ -65,13 +66,26 @@ export function TrainingScreen() {
       ) : (
         <Empty icon={CalendarDays} title="Noch kein Plan" text="Erstelle einen Plan in den Plan-Einstellungen." action={<Button size="md" onClick={() => push({ name: 'planSettings' })}>Plan erstellen</Button>} />
       )}
-      <Section>
-        <Row icon={Zap} iconColor="var(--color-sun)" title="Freies Training" subtitle="Übungen selbst zusammenstellen" chevron onClick={() => openWorkout({ free: true })} />
-        <Row icon={Dumbbell} iconColor="var(--color-ember)" title="Übungsbibliothek" subtitle={catalog ? `${catalog.size} Übungen mit Anleitung` : undefined} chevron onClick={() => push({ name: 'library' })} />
-        <Row icon={History} iconColor="var(--color-plum)" title="Verlauf" chevron onClick={() => push({ name: 'history' })} />
-        <Row icon={Timer} iconColor="var(--color-danger)" title="Intervall-Timer" subtitle="HIIT, Tabata, EMOM" chevron onClick={() => push({ name: 'timer' })} />
-        <Row icon={Calculator} iconColor="var(--color-sky)" title="Rechner" subtitle="1RM und Hantelscheiben" chevron onClick={() => push({ name: 'tools' })} />
-      </Section>
+      <div className="mx-4 mt-3">
+        <Button variant="tinted" className="w-full" icon={Zap} onClick={() => openWorkout({ free: true })}>Freies Training</Button>
+      </div>
+      <h2 className="mx-8 mb-1.5 mt-6 text-[13px] font-medium text-[color:var(--ink-2)]">Werkzeuge</h2>
+      <div className="mx-4 grid grid-cols-2 gap-2.5">
+        {([
+          [Dumbbell, 'Übungen', catalog ? `${catalog.size} mit Anleitung` : 'Bibliothek', 'var(--color-ember)', () => push({ name: 'library' })],
+          [History, 'Verlauf', 'Alle Trainings', 'var(--color-plum)', () => push({ name: 'history' })],
+          [Timer, 'Timer', 'HIIT, Tabata, EMOM', 'var(--color-danger)', () => push({ name: 'timer' })],
+          [Calculator, 'Rechner', '1RM, Scheiben', 'var(--color-sky)', () => push({ name: 'tools' })],
+        ] as const).map(([Icon, title, sub, color, go]) => (
+          <button key={title} onClick={() => { haptic(); go() }} className="press flex flex-col items-start gap-3 rounded-[18px] bg-[var(--surface)] p-4 text-left shadow-[var(--shadow-soft)]">
+            <span className="grid h-10 w-10 place-items-center rounded-[12px]" style={{ background: `color-mix(in srgb, ${color} 16%, transparent)`, color }}><Icon size={21} /></span>
+            <span>
+              <span className="block text-[16px] font-semibold">{title}</span>
+              <span className="block text-[13px] text-[color:var(--ink-3)]">{sub}</span>
+            </span>
+          </button>
+        ))}
+      </div>
     </Screen>
   )
 }

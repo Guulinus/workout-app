@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Minus, Plus, type LucideIcon } from 'lucide-
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useNav } from '@/app/nav'
+import { haptic } from '@/lib/haptics'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 export { cx }
@@ -122,7 +123,7 @@ export function Row({
   const Tag = onClick ? 'button' : 'div'
   return (
     <Tag
-      onClick={onClick}
+      onClick={onClick ? () => { haptic(); onClick() } : undefined}
       className={cx(
         'group relative flex w-full items-center gap-3 pl-4 text-left',
         onClick && 'active:bg-[var(--fill)]',
@@ -168,14 +169,14 @@ export function Button({
   type?: 'button' | 'submit'
 }) {
   const v = {
-    primary: 'bg-[var(--accent)] text-white',
+    primary: 'bg-[linear-gradient(180deg,color-mix(in_srgb,var(--accent)_82%,white),var(--accent)_55%)] text-white shadow-[0_10px_28px_-12px_var(--accent),inset_0_1px_0_rgba(255,255,255,0.25)]',
     tinted: 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-[color:var(--accent)]',
     plain: 'text-[color:var(--accent)]',
     danger: 'bg-[color-mix(in_srgb,var(--color-danger)_14%,transparent)] text-[color:var(--color-danger)]',
   }[variant]
   const s = { lg: 'h-[52px] px-6 text-[17px] rounded-[14px]', md: 'h-11 px-4 text-[16px] rounded-[12px]', sm: 'h-8 px-3 text-[15px] rounded-full' }[size]
   return (
-    <button type={type} aria-label={ariaLabel} onClick={onClick} disabled={disabled} className={cx('press inline-flex items-center justify-center gap-2 font-semibold disabled:opacity-40', v, s, className)}>
+    <button type={type} aria-label={ariaLabel} onClick={() => { if (onClick) { haptic(variant === 'primary' ? 'medium' : 'light'); onClick() } }} disabled={disabled} className={cx('press inline-flex items-center justify-center gap-2 font-semibold disabled:opacity-40', v, s, className)}>
       {Icon && <Icon size={size === 'sm' ? 16 : 20} strokeWidth={2.4} />}
       {children}
     </button>
@@ -185,7 +186,7 @@ export function Button({
 export function Chip({ active, children, onClick }: { active?: boolean; children: ReactNode; onClick?: () => void }) {
   return (
     <button
-      onClick={onClick}
+      onClick={() => { haptic(); onClick?.() }}
       className={cx(
         'press h-9 shrink-0 rounded-full px-3.5 text-[15px] font-medium transition-colors',
         active ? 'bg-[var(--ink)] text-[color:var(--bg)]' : 'bg-[var(--surface)] text-[color:var(--ink)] shadow-[var(--shadow-soft)]',
@@ -202,7 +203,7 @@ export function Segmented<T extends string | number>({ value, options, onChange 
       {options.map((o) => (
         <button
           key={String(o.value)}
-          onClick={() => onChange(o.value)}
+          onClick={() => { if (o.value !== value) haptic(); onChange(o.value) }}
           className={cx(
             'relative h-8 flex-1 rounded-[7px] text-[14px] font-medium transition-colors',
             value === o.value ? 'bg-[var(--surface)] shadow-sm dark:bg-[#636366]' : 'text-[color:var(--ink)]',
@@ -221,7 +222,7 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
       role="switch"
       aria-checked={checked}
       aria-label={label}
-      onClick={() => onChange(!checked)}
+      onClick={() => { haptic(); onChange(!checked) }}
       className={cx('relative h-[31px] w-[51px] shrink-0 rounded-full transition-colors', checked ? 'bg-[var(--color-sage)]' : 'bg-[var(--fill)]')}
     >
       <span className={cx('absolute left-0 top-[2px] h-[27px] w-[27px] rounded-full bg-white shadow transition-transform', checked ? 'translate-x-[22px]' : 'translate-x-[2px]')} />
@@ -230,7 +231,10 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
 }
 
 export function Stepper({ value, onChange, step = 1, min = 0, max = 999, format }: { value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; format?: (v: number) => string }) {
-  const set = (v: number) => onChange(Math.max(min, Math.min(max, Math.round(v * 100) / 100)))
+  const set = (v: number) => {
+    haptic()
+    onChange(Math.max(min, Math.min(max, Math.round(v * 100) / 100)))
+  }
   return (
     <div className="flex items-center gap-1">
       <button aria-label="Weniger" onClick={() => set(value - step)} className="press grid h-8 w-10 place-items-center rounded-l-[9px] rounded-r-[3px] bg-[var(--fill)]">

@@ -43,8 +43,8 @@
 
 .dark {
   --bg: #000000;
-  --surface: #1c1c1e;
-  --surface-2: #2c2c2e;
+  --surface: #131315;
+  --surface-2: #232326;
   --ink: #f5f5f7;
   --ink-2: #a1a1aa;
   --ink-3: #6e6e76;
@@ -52,7 +52,8 @@
   --fill: rgba(120, 120, 128, 0.24);
   --bar: rgba(30, 30, 34, 0.7);
   --nav-bar: #000000;
-  --shadow-soft: none;
+  /* hairline edge + faint top light instead of a drop shadow */
+  --shadow-soft: 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   color-scheme: dark;
 }
 

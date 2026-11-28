@@ -85,6 +85,8 @@ export function CameraCounter({
   const [repScores, setRepScores] = useState<number[]>([])
   const [countdown, setCountdown] = useState(3)
   const [saving, setSaving] = useState(false)
+  // coloured flash of the frame per rep (green = clean, yellow = ok, red = form issue)
+  const [flash, setFlash] = useState<{ key: number; color: string } | null>(null)
 
   const isPushup = ex.camera === 'pushup'
   const needsFace = isPushup && mode === 'face'
@@ -212,7 +214,7 @@ export function CameraCounter({
         const lum = needsFace ? luminance(v) : undefined
         const live = phaseRef.current === 'live'
         const o = live ? a.process({ t: now, pose, face: faceBox, luminance: lum, aspect }) : { status: pose || faceBox ? 'ready' : 'searching', hint: undefined } as Output
-        if (pose) drawSkeleton(ctx, pose, c.width, c.height, o.bad ?? [], accent)
+        if (pose && settings.showSkeleton !== false) drawSkeleton(ctx, pose, c.width, c.height, o.bad ?? [], accent)
 
         if (live) {
           if (now - lastSnap > 120) {
@@ -226,10 +228,12 @@ export function CameraCounter({
             setRepScores((s) => [...s, o.rep!.score])
             repTimes.current.push(Math.round(now))
             keepProof(o.rep.bottomT ?? now)
+            const sc = o.rep.score
+            if (settings.repFlash !== false) setFlash({ key: now, color: sc >= 90 ? '#30d158' : sc >= 65 ? '#ffd60a' : '#ff453a' })
             if (o.rep.issues.length && now - lastCue.current > 2500) {
               lastCue.current = now
-              speak(`${n}. ${ISSUES[o.rep.issues[0]]}`, settings.voice)
-            } else speak(String(n), settings.voice)
+              speak(`${settings.voiceCount !== false ? `${n}. ` : ''}${ISSUES[o.rep.issues[0]]}`, settings.voice)
+            } else if (settings.voiceCount !== false) speak(String(n), settings.voice)
             if (n === target) {
               beep(990, 300, settings.sounds)
               setTimeout(() => speak('Ziel erreicht', settings.voice), 500)
@@ -256,7 +260,7 @@ export function CameraCounter({
       stopped = true
       cancelAnimationFrame(raf)
     }
-  }, [loading, needsFace, accent, capture, keepProof, settings.voice, settings.sounds, target])
+  }, [loading, needsFace, accent, capture, keepProof, settings.voice, settings.sounds, settings.repFlash, settings.voiceCount, settings.showSkeleton, target])
 
   // ---------- countdown ----------
   const start = () => {
@@ -311,6 +315,19 @@ export function CameraCounter({
     <motion.div className="fixed inset-0 z-[70] bg-black text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
       <video ref={videoRef} playsInline muted autoPlay className={cx('absolute inset-0 h-full w-full object-cover', mirror && '-scale-x-100')} />
       <canvas ref={canvasRef} className={cx('absolute inset-0 h-full w-full object-cover', mirror && '-scale-x-100')} />
+      <AnimatePresence>
+        {flash && (
+          <motion.div
+            key={flash.key}
+            className="pointer-events-none absolute inset-0 z-10"
+            style={{ boxShadow: `inset 0 0 0 8px ${flash.color}, inset 0 0 120px 24px ${flash.color}` }}
+            initial={{ opacity: 0.95 }}
+            animate={{ opacity: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.6, ease: 'easeOut' }}
+          />
+        )}
+      </AnimatePresence>
       <div className="pointer-events-none absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-black/60 to-transparent" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-72 bg-gradient-to-t from-black/75 to-transparent" />
 
