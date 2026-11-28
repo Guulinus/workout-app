@@ -8,7 +8,7 @@ import { uid } from '@/lib/id'
 import type { Exercise } from '@/lib/types'
 import { Portal, cx } from '@/ui'
 import { ISSUES, createAnalyzer, setupHint, type Analyzer, type Output, type PushupMode } from './analyzers'
-import { getFace, getPose, luminance } from './engine'
+import { getFace, getPose, luminance, nextTimestamp, resetModel } from './engine'
 import { BONES, type Landmark } from './geometry'
 
 export interface CameraResult {
@@ -66,6 +66,8 @@ export function CameraCounter({
   onClose: () => void
 }) {
   const settings = useSettings()
+  const cfg = useRef(settings)
+  cfg.current = settings
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const analyzerRef = useRef<Analyzer | null>(null)
@@ -174,6 +176,7 @@ export function CameraCounter({
     let lastVideoTime = -1
     let lastSnap = 0
     let lastHoldProof = 0
+    let errors = 0
     let stopped = false
     const loop = async () => {
       if (stopped) return
@@ -194,7 +197,9 @@ export function CameraCounter({
         let faceBox: { width: number } | undefined
         try {
           if (needsFace) {
-            const det = (await getFace()).detectForVideo(v, now)
+            const fd = await getFace()
+            if (stopped) return
+            const det = fd.detectForVideo(v, nextTimestamp('face'))
             const d = det.detections[0]?.boundingBox
             if (d) {
               faceBox = { width: d.width / v.videoWidth }
@@ -205,16 +210,23 @@ export function CameraCounter({
               ctx.stroke()
             }
           } else {
-            const res = (await getPose()).detectForVideo(v, now)
+            const pl = await getPose()
+            if (stopped) return
+            const res = pl.detectForVideo(v, nextTimestamp('pose'))
             pose = res.landmarks[0]
           }
+          errors = 0
         } catch {
-          /* a dropped frame is fine */
+          // a dropped frame is fine; several in a row mean the model is stuck → restart it
+          if (++errors >= 5) {
+            errors = 0
+            resetModel(needsFace ? 'face' : 'pose')
+          }
         }
         const lum = needsFace ? luminance(v) : undefined
         const live = phaseRef.current === 'live'
         const o = live ? a.process({ t: now, pose, face: faceBox, luminance: lum, aspect }) : { status: pose || faceBox ? 'ready' : 'searching', hint: undefined } as Output
-        if (pose && settings.showSkeleton !== false) drawSkeleton(ctx, pose, c.width, c.height, o.bad ?? [], accent)
+        if (pose && cfg.current.showSkeleton !== false) drawSkeleton(ctx, pose, c.width, c.height, o.bad ?? [], accent)
 
         if (live) {
           if (now - lastSnap > 120) {
@@ -229,14 +241,14 @@ export function CameraCounter({
             repTimes.current.push(Math.round(now))
             keepProof(o.rep.bottomT ?? now)
             const sc = o.rep.score
-            if (settings.repFlash !== false) setFlash({ key: now, color: sc >= 90 ? '#30d158' : sc >= 65 ? '#ffd60a' : '#ff453a' })
+            if (cfg.current.repFlash !== false) setFlash({ key: now, color: sc >= 90 ? '#30d158' : sc >= 65 ? '#ffd60a' : '#ff453a' })
             if (o.rep.issues.length && now - lastCue.current > 2500) {
               lastCue.current = now
-              speak(`${settings.voiceCount !== false ? `${n}. ` : ''}${ISSUES[o.rep.issues[0]]}`, settings.voice)
-            } else if (settings.voiceCount !== false) speak(String(n), settings.voice)
+              speak(`${cfg.current.voiceCount !== false ? `${n}. ` : ''}${ISSUES[o.rep.issues[0]]}`, cfg.current.voice)
+            } else if (cfg.current.voiceCount !== false) speak(String(n), cfg.current.voice)
             if (n === target) {
-              beep(990, 300, settings.sounds)
-              setTimeout(() => speak('Ziel erreicht', settings.voice), 500)
+              beep(990, 300, cfg.current.sounds)
+              setTimeout(() => speak('Ziel erreicht', cfg.current.voice), 500)
             }
           }
           if (a.kind === 'hold') {
@@ -247,8 +259,8 @@ export function CameraCounter({
               keepProof(now)
             }
             if (Math.floor(sec) === target && Math.floor(sec - 0.05) < target) {
-              beep(990, 300, settings.sounds)
-              speak('Geschafft', settings.voice)
+              beep(990, 300, cfg.current.sounds)
+              speak('Geschafft', cfg.current.voice)
             }
           }
         } else setOut(o)
@@ -260,7 +272,7 @@ export function CameraCounter({
       stopped = true
       cancelAnimationFrame(raf)
     }
-  }, [loading, needsFace, accent, capture, keepProof, settings.voice, settings.sounds, settings.repFlash, settings.voiceCount, settings.showSkeleton, target])
+  }, [loading, needsFace, accent, capture, keepProof, target])
 
   // ---------- countdown ----------
   const start = () => {

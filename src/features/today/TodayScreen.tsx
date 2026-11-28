@@ -7,7 +7,7 @@ import { DEFAULT_TODAY } from '@/features/profile/SettingsScreen'
 import { RankCard } from '@/features/progress/RankViews'
 import { useBadges } from '@/features/progress/ProgressScreen'
 import { goTo } from '@/app/nav'
-import { Award, Utensils } from 'lucide-react'
+import { Award, Flame, Utensils } from 'lucide-react'
 import { useNav } from '@/app/nav'
 import { db } from '@/db/db'
 import { todayKey } from '@/lib/id'
@@ -196,7 +196,7 @@ export function TodayScreen() {
   }
   const order = settings.todayCards ?? DEFAULT_TODAY
   return (
-    <Screen title={profile?.name ? `${greeting}, ${profile.name}` : greeting}>
+    <Screen title={profile?.name ? `${greeting}, ${profile.name}` : greeting} right={<span className="flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--color-ember)_16%,transparent)] px-2.5 py-1 text-[15px] font-bold text-[color:var(--color-ember)]" aria-label={`Serie: ${streak} Wochen`}><Flame size={17} className={streak > 0 ? "fill-current" : ""} /><span className="num">{streak}</span></span>}>
       <p className="-mt-1 px-5 text-[15px] text-[color:var(--ink-2)]">{new Date().toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
 
       {order.map((id) => <Fragment key={id}>{cards[id]}</Fragment>)}

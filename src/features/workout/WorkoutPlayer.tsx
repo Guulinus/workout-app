@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeftRight, Camera, Check, ChevronLeft, ChevronRight, Info, MoreHorizontal, Pause, Play, Plus, ShieldCheck, SkipForward, Trash2, Trophy, X } from 'lucide-react'
+import { ArrowLeftRight, Camera, Check, ChevronLeft, ChevronRight, Info, MoreHorizontal, Pause, Play, Plus, ShieldCheck, SkipForward, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useActivePlan, useCatalog, useNow, useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -13,7 +13,11 @@ import { Button, Row, Section, Sheet, cx } from '@/ui'
 import { db } from '@/db/db'
 import { CameraCounter } from '@/features/camera/CameraCounter'
 import { haptic } from '@/lib/haptics'
-import { buildSession, completeSession, freeSession, lastPerformance, newExerciseEntry, useWorkout, type ProgressNote } from './workoutStore'
+import { buildSession, completeSession, freeSession, lastPerformance, newExerciseEntry, useWorkout } from './workoutStore'
+import { WorkoutSummary, type SummaryData } from './WorkoutSummary'
+import { GROUP_DE, computeRanks, step, tierOf } from '@/features/progress/ranks'
+import { levelFromXp, totalXp, xpForSession } from '@/features/progress/xp'
+import type { CelebrationData } from '@/features/progress/Celebration'
 
 function NumInput({ value, onChange, step = 1, label, done }: { value: number | undefined; onChange: (v: number) => void; step?: number; label: string; done?: boolean }) {
   const [text, setText] = useState(value === undefined ? '' : String(value))
@@ -126,7 +130,7 @@ export function WorkoutPlayer() {
   const [discard, setDiscard] = useState(false)
   const [hold, setHold] = useState<{ ei: number; si: number; seconds: number } | null>(null)
   const [cam, setCam] = useState<{ ei: number; si: number } | null>(null)
-  const [summary, setSummary] = useState<{ notes: ProgressNote[]; minutes: number; sets: number; volume: number } | null>(null)
+  const [summary, setSummary] = useState<SummaryData | null>(null)
 
   // create the session once per opening (never again after finishing)
   const built = useRef(false)
@@ -205,8 +209,31 @@ export function WorkoutPlayer() {
 
   const finish = async (fb: Feedback) => {
     if (!session || !catalog) return
+    const before = (await db.sessions.toArray()).filter((x) => x.endedAt)
+    const me = profile ?? { weightKg: 75, sex: 'male' as const }
+    const rankBefore = computeRanks(before, catalog, me)
+    const xpBefore = totalXp(before)
     const notes = await completeSession(session, fb, catalog)
-    setSummary({ notes, minutes: Math.round((Date.now() - session.startedAt) / 60000), ...totals })
+    const finished = (await db.sessions.get(session.id)) ?? { ...session, endedAt: Date.now() }
+    const after = [...before, finished]
+    const rankAfter = computeRanks(after, catalog, me)
+    const xp = xpForSession(finished, before)
+    // what to celebrate: overall rank step, newly reached muscle tiers, level up
+    const celebrations: CelebrationData[] = []
+    if (step(rankAfter.overall) > step(rankBefore.overall)) {
+      const t = tierOf(rankAfter.overall)
+      celebrations.push({ kind: 'rank', title: t.label, subtitle: 'Dein Gesamtrang ist gestiegen', score: rankAfter.overall, color: t.color })
+    } else {
+      const up = rankAfter.groups.find((g) => tierOf(g.score).index > tierOf(rankBefore.groups.find((b) => b.group === g.group)?.score ?? 0).index)
+      if (up) {
+        const t = tierOf(up.score)
+        celebrations.push({ kind: 'rank', title: t.label, subtitle: `${GROUP_DE[up.group]} hat einen neuen Rang`, score: up.score, color: t.color })
+      }
+    }
+    const lvBefore = levelFromXp(xpBefore).level
+    const lvAfter = levelFromXp(xpBefore + xp.total).level
+    if (lvAfter > lvBefore) celebrations.push({ kind: 'level', title: `Level ${lvAfter}`, subtitle: 'Weiter so, jedes Training zählt', level: lvAfter, color: 'var(--accent)' })
+    setSummary({ notes, minutes: Math.round((Date.now() - session.startedAt) / 60000), ...totals, xp, xpBefore, rankBefore: rankBefore.overall, rankAfter: rankAfter.overall, celebrations })
     setFinishing(false)
     w.discard()
   }
@@ -218,30 +245,7 @@ export function WorkoutPlayer() {
   return (
     <motion.div className="fixed inset-0 z-40 flex flex-col bg-[var(--bg)]" initial={{ y: '100%' }} animate={{ y: 0 }} transition={{ type: 'spring', damping: 32, stiffness: 300 }} onPointerDown={unlockAudio}>
       {summary ? (
-        <div className="pt-safe pb-safe flex flex-1 flex-col">
-          <div className="scroll-area flex-1 px-4">
-            <motion.div initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', damping: 12 }} className="mx-auto mt-12 grid h-24 w-24 place-items-center rounded-[28px] bg-[var(--accent)] text-white">
-              <Trophy size={46} />
-            </motion.div>
-            <h1 className="title-round mt-5 text-center text-[32px] font-bold">Training geschafft</h1>
-            <div className="mt-6 grid grid-cols-3 gap-2.5">
-              {[[summary.minutes, 'Minuten'], [summary.sets, 'Sätze'], [summary.volume, 'kg bewegt']].map(([v, l]) => (
-                <div key={l} className="rounded-[16px] bg-[var(--surface)] p-3 text-center shadow-[var(--shadow-soft)]">
-                  <div className="num text-[28px] font-bold">{v}</div>
-                  <div className="text-[13px] text-[color:var(--ink-2)]">{l}</div>
-                </div>
-              ))}
-            </div>
-            {summary.notes.length > 0 && (
-              <Section title="Fortschritt fürs nächste Mal" className="!mx-0">
-                {summary.notes.map((n, i) => <Row key={i} title={n.title} subtitle={n.message} />)}
-              </Section>
-            )}
-          </div>
-          <div className="px-4 pb-3 pt-2">
-            <Button className="w-full" onClick={() => { setSummary(null); close() }}>Fertig</Button>
-          </div>
-        </div>
+        <WorkoutSummary data={summary} onDone={() => { setSummary(null); close() }} />
       ) : (
         <>
           <header className="pt-safe border-b border-[color:var(--line)] bg-[var(--nav-bar)] backdrop-blur-xl">

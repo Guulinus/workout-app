@@ -70,3 +70,26 @@ export function luminance(video: HTMLVideoElement): number | undefined {
   for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]
   return sum / (d.length / 4) / 255
 }
+
+/**
+ * MediaPipe needs strictly increasing timestamps per model, across its whole
+ * lifetime. A single frame with an older timestamp breaks the graph for good,
+ * so every call goes through here.
+ */
+const lastTs = { pose: 0, face: 0 }
+export function nextTimestamp(model: 'pose' | 'face'): number {
+  const t = Math.max(performance.now(), lastTs[model] + 1)
+  lastTs[model] = t
+  return t
+}
+
+/** Throw away a broken model so the next call creates a fresh one. */
+export function resetModel(model: 'pose' | 'face') {
+  if (model === 'pose') {
+    void pose?.then((p) => p.close()).catch(() => undefined)
+    pose = null
+  } else {
+    void face?.then((f) => f.close()).catch(() => undefined)
+    face = null
+  }
+}

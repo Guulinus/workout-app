@@ -118,9 +118,21 @@ export function scoreFrom(value: number, std: number[]): number {
   return std.length
 }
 
+const ROMAN = ['I', 'II', 'III']
+
+/** Tier with a division I to III inside it (like "Silber II"). */
 export function tierOf(score: number) {
   const i = Math.min(TIERS.length - 1, Math.floor(score))
-  return { index: i, ...TIERS[i], progress: i >= TIERS.length - 1 ? 1 : score - i }
+  const progress = i >= TIERS.length - 1 ? 1 : score - i
+  const division = i === 0 || i === TIERS.length - 1 ? 0 : Math.min(2, Math.floor(progress * 3))
+  const roman = i === 0 || i === TIERS.length - 1 ? '' : ROMAN[division]
+  return { index: i, ...TIERS[i], progress, division, roman, label: roman ? `${TIERS[i].name} ${roman}` : TIERS[i].name }
+}
+
+/** Comparable step number (tier and division), used to detect a rank-up. */
+export function step(score: number): number {
+  const t = tierOf(score)
+  return t.index * 3 + t.division
 }
 
 export interface GroupRank {

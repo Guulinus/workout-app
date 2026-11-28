@@ -7,6 +7,8 @@ import { db } from '@/db/db'
 import { haptic } from '@/lib/haptics'
 import { Screen, Section, cx } from '@/ui'
 import { GROUP_DE, TIERS, computeRanks, tierOf } from './ranks'
+import { Emblem } from './Celebration'
+import { levelFromXp, totalXp } from './xp'
 
 export function useRanks() {
   const catalog = useCatalog()
@@ -15,26 +17,19 @@ export function useRanks() {
   return useMemo(() => (catalog && profile && sessions ? computeRanks(sessions, catalog, profile) : null), [catalog, profile, sessions])
 }
 
-/** Medal: tier colour ring with the tier name. */
+/** Kept for compatibility: the emblem is the medal now. */
 export function Medal({ score, size = 76 }: { score: number; size?: number }) {
-  const t = tierOf(score)
-  const r = size / 2 - 5
-  const c = 2 * Math.PI * r
-  return (
-    <div className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="absolute inset-0 -rotate-90" aria-hidden>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={t.color} strokeOpacity={0.2} strokeWidth={6} />
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={t.color} strokeWidth={6} strokeLinecap="round" strokeDasharray={`${c * t.progress} ${c}`} />
-      </svg>
-      <div className="grid place-items-center rounded-full" style={{ width: size - 22, height: size - 22, background: `radial-gradient(circle at 35% 30%, color-mix(in srgb, ${t.color} 55%, white), ${t.color} 60%, color-mix(in srgb, ${t.color} 60%, black))` }}>
-        <span className="num text-[13px] font-black text-black/70">{t.index === 0 ? '–' : ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][t.index]}</span>
-      </div>
-    </div>
-  )
+  return <Emblem score={score} size={size} />
+}
+
+export function useLevel() {
+  const sessions = useLiveQuery(() => db.sessions.toArray(), [])
+  return useMemo(() => levelFromXp(totalXp(sessions ?? [])), [sessions])
 }
 
 export function RankCard() {
   const ranks = useRanks()
+  const lv = useLevel()
   const push = useNav((s) => s.push)
   if (!ranks) return null
   const t = tierOf(ranks.overall)
@@ -45,7 +40,7 @@ export function RankCard() {
         <Medal score={ranks.overall} />
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-medium text-[color:var(--ink-2)]">Dein Rang</div>
-          <div className="title-round text-[28px] font-bold leading-tight" style={{ color: t.color }}>{t.name}</div>
+          <div className="title-round text-[28px] font-black leading-tight" style={{ color: t.color }}>{t.label}</div>
           {t.index < TIERS.length - 1 && (
             <div className="mt-1.5">
               <div className="h-1.5 overflow-hidden rounded-full bg-[var(--fill)]">
@@ -57,7 +52,12 @@ export function RankCard() {
         </div>
         <ChevronRight size={20} className="shrink-0 text-[color:var(--ink-3)]" />
       </div>
-      <div className="mt-4 grid grid-cols-6 gap-1.5">
+      <div className="mt-4 flex items-center gap-3 rounded-[12px] bg-[var(--fill)] px-3 py-2">
+        <span className="num rounded-[8px] bg-[var(--accent)] px-2 py-0.5 text-[13px] font-black text-white">Lv {lv.level}</span>
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--line)]"><div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${(lv.into / lv.need) * 100}%` }} /></div>
+        <span className="num text-[12px] text-[color:var(--ink-3)]">{lv.into}/{lv.need} XP</span>
+      </div>
+      <div className="mt-3 grid grid-cols-6 gap-1.5">
         {ranks.groups.map((g) => {
           const gt = tierOf(g.score)
           return (
@@ -80,8 +80,8 @@ export function RanksScreen() {
   return (
     <Screen title="Ränge" back>
       <div className="mt-2 flex flex-col items-center">
-        <Medal score={ranks.overall} size={120} />
-        <div className="title-round mt-3 text-[34px] font-bold" style={{ color: t.color }}>{t.name}</div>
+        <Emblem score={ranks.overall} size={130} glow={ranks.overall >= 1} />
+        <div className="title-round mt-3 text-[34px] font-black" style={{ color: t.color }}>{t.label}</div>
         <p className="mx-10 mt-1 text-center text-[14px] text-[color:var(--ink-2)]">Durchschnitt aller sechs Muskelgruppen. Wer eine Gruppe auslässt, steigt langsamer auf.</p>
       </div>
       <Section title="Muskelgruppen" footer="Berechnet aus deinem besten Satz relativ zum Körpergewicht. Bei Körpergewichtsübungen zählen Wiederholungen und die Schwierigkeit der Variante.">
@@ -93,7 +93,7 @@ export function RanksScreen() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-[16px] font-semibold">{GROUP_DE[g.group]}</span>
-                  <span className="text-[14px] font-semibold" style={{ color: gt.color }}>{gt.name}</span>
+                  <span className="text-[14px] font-semibold" style={{ color: gt.color }}>{gt.label}</span>
                 </div>
                 <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--fill)]">
                   <div className="h-full rounded-full" style={{ width: `${Math.round((gt.index === TIERS.length - 1 ? 1 : gt.progress) * 100)}%`, background: gt.color }} />
