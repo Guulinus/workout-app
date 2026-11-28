@@ -13,6 +13,18 @@
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
     <title>Forge</title>
+    <script>
+      // Apply the saved theme before the first paint (iOS takes the status bar colour from it)
+      try {
+        var t = localStorage.getItem('forge-theme') || 'auto'
+        var d = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
+        if (d) document.documentElement.classList.add('dark')
+        document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
+          m.setAttribute('content', d ? '#000000' : '#f2f3f5')
+          m.removeAttribute('media')
+        })
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -48,15 +48,27 @@ export function useCatalog() {
 }
 
 // ---------- theme ----------
+/**
+ * The theme is also kept in localStorage, so index.html can apply it before the
+ * first paint. iOS takes the status bar colour from the first frame; flipping
+ * light → dark after the database loaded left it white.
+ */
 export function useApplyTheme(settings: Settings) {
+  const loaded = useLiveQuery(() => db.settings.get('app').then((s) => !!s || 'none'), [])
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
+  const stored = localStorage.getItem('forge-theme') as Settings['theme'] | null
+  // until the database answered, keep what the page started with
+  const theme = loaded ? settings.theme : (stored ?? settings.theme)
+  useEffect(() => {
+    if (loaded) localStorage.setItem('forge-theme', settings.theme)
+  }, [loaded, settings.theme])
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
     const on = (e: MediaQueryListEvent) => setSystemDark(e.matches)
     mq.addEventListener('change', on)
     return () => mq.removeEventListener('change', on)
   }, [])
-  const dark = settings.theme === 'dark' || (settings.theme === 'auto' && systemDark)
+  const dark = theme === 'dark' || (theme === 'auto' && systemDark)
   useEffect(() => {
     const root = document.documentElement
     root.style.setProperty('--adj-top', `${settings.adjTop ?? 0}px`)
