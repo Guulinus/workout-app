@@ -144,6 +144,22 @@ export interface SetLog {
   /** counted with camera */
   camera?: boolean
   formScore?: number
+  /** camera proof (snapshots) */
+  proofId?: string
+}
+
+/** Camera proof of a set: snapshots with skeleton and the rep timeline. */
+export interface Proof {
+  id: string
+  sessionId?: string
+  exerciseId: string
+  createdAt: number
+  reps: number
+  seconds: number
+  formScore: number
+  issues: Record<string, number>
+  repTimes: number[]
+  images: Blob[]
 }
 
 export interface SessionExercise {

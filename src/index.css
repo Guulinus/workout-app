@@ -24,7 +24,7 @@
   --ink-3: #9a9eab;
   --line: rgba(20, 22, 30, 0.08);
   --fill: rgba(120, 124, 140, 0.12);
-  --bar: rgba(248, 248, 250, 0.82);
+  --bar: rgba(250, 250, 252, 0.72);
   --shadow-soft: 0 1px 2px rgba(20, 22, 30, 0.04), 0 8px 24px -12px rgba(20, 22, 30, 0.12);
   color-scheme: light;
 }
@@ -38,7 +38,7 @@
   --ink-3: #6e6e76;
   --line: rgba(255, 255, 255, 0.08);
   --fill: rgba(120, 120, 128, 0.24);
-  --bar: rgba(22, 22, 24, 0.78);
+  --bar: rgba(30, 30, 34, 0.7);
   --shadow-soft: none;
   color-scheme: dark;
 }
@@ -94,6 +94,27 @@ button {
 .title-round {
   font-family: var(--font-round);
   letter-spacing: -0.025em;
+}
+
+.app-root {
+  position: fixed;
+  inset: 0;
+}
+
+/* iOS 26 style floating tab bar: sits low, partly over the home-indicator zone */
+.tabbar {
+  bottom: max(calc(env(safe-area-inset-bottom) - 12px), 12px);
+}
+
+.glass {
+  background: var(--bar);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 0.5px solid var(--line);
+  box-shadow: 0 8px 32px -8px rgba(0, 0, 0, 0.22), inset 0 0.5px 0 rgba(255, 255, 255, 0.35);
+}
+.dark .glass {
+  box-shadow: 0 8px 32px -8px rgba(0, 0, 0, 0.6), inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
 }
 
 .pt-safe {

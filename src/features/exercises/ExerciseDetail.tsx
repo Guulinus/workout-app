@@ -29,7 +29,7 @@ export function ExerciseDetail({ id }: { id: string }) {
   return (
     <Screen title={ex.title} back>
       <div className="mx-4 mt-1">
-        <ExerciseImage ex={ex} animate className="aspect-[4/3] w-full" rounded="rounded-[20px]" />
+        <ExerciseImage ex={ex} animate className="aspect-[3/2] w-full" rounded="rounded-[20px]" />
       </div>
       <div className="mx-5 mt-4 flex flex-wrap gap-1.5">
         {ex.primary.map((m) => (
@@ -47,11 +47,14 @@ export function ExerciseDetail({ id }: { id: string }) {
         {best ? <Row title="Geschätztes 1RM" value={`${best} kg`} /> : null}
       </Section>
 
-      {ex.camera && (
-        <Section footer="Der Kamera-Zähler kommt mit dem nächsten Update.">
-          <Row icon={Camera} iconColor="var(--color-sky)" title="Mit Kamera zählbar" subtitle={ex.camera === 'pushup' ? 'Handy unter die Brust oder seitlich aufstellen' : 'Handy seitlich aufstellen'} />
-        </Section>
-      )}
+      <Section footer="Im Training auf „Mit Kamera zählen“ tippen. Die Erkennung läuft nur auf deinem Handy.">
+        <Row
+          icon={Camera}
+          iconColor="var(--color-sky)"
+          title={ex.camera ? 'Kamera-Zähler mit Formcheck' : 'Kamera-Zähler'}
+          subtitle={ex.camera === 'pushup' ? 'Handy unter die Brust oder seitlich' : ex.load === 'time' ? 'Misst die Zeit in korrekter Position' : 'Handy so hinstellen, dass du ganz zu sehen bist'}
+        />
+      </Section>
 
       {(easier || harder) && (
         <Section title="Progression">

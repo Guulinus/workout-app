@@ -67,7 +67,7 @@ export function Screen({
         <div className="pt-safe">
           <div className="h-11" />
           {large && <h1 className="title-round px-5 pb-2 pt-1 text-[34px] font-bold leading-tight">{title}</h1>}
-          <div className={cx('pb-6', bottomInset && 'pb-[calc(96px+env(safe-area-inset-bottom))]')}>{children}</div>
+          <div className={cx('pb-6', bottomInset && 'pb-[calc(120px+env(safe-area-inset-bottom))]')}>{children}</div>
         </div>
       </div>
     </div>

@@ -48,7 +48,7 @@ export function ProfileScreen() {
         <Row title="Protein, Kohlenhydrate, Fett" value={`${m.protein} / ${m.carbs} / ${m.fat} g`} />
       </Section>
       <Section footer="Forge ist kostenlos und speichert alles nur auf deinem Gerät. Übungsdaten: free-exercise-db (Public Domain).">
-        <Row icon={Info} iconColor="var(--ink-3)" title="Version" value="0.1" />
+        <Row icon={Info} iconColor="var(--ink-3)" title="Version" value="0.2" chevron onClick={() => push({ name: 'display' })} />
       </Section>
     </Screen>
   )
@@ -190,6 +190,33 @@ export function DataScreen() {
           <Button variant="plain" className="w-full" onClick={() => setConfirm(false)}>Abbrechen</Button>
         </div>
       </Sheet>
+    </Screen>
+  )
+}
+
+export function DisplayInfoScreen() {
+  const probe = (prop: string) => {
+    const el = document.createElement('div')
+    el.style.cssText = `position:fixed;${prop}:env(safe-area-inset-${prop});visibility:hidden`
+    document.body.appendChild(el)
+    const v = getComputedStyle(el)[prop as 'top']
+    el.remove()
+    return v
+  }
+  const rows: [string, string][] = [
+    ['Bildschirm', `${screen.width} × ${screen.height}`],
+    ['Fenster', `${innerWidth} × ${innerHeight}`],
+    ['Abstand oben', probe('top')],
+    ['Abstand unten', probe('bottom')],
+    ['Als App gestartet', isStandalone() ? 'Ja' : 'Nein (Browser)'],
+    ['Pixeldichte', `${devicePixelRatio}x`],
+  ]
+  return (
+    <Screen title="Display-Info" back="Profil">
+      <p className="px-5 text-[15px] text-[color:var(--ink-2)]">Hilft beim Anpassen der Abstände an dein iPhone. Mach bei Darstellungsproblemen einen Screenshot dieser Seite.</p>
+      <Section>
+        {rows.map(([k, v]) => <Row key={k} title={k} value={v} />)}
+      </Section>
     </Screen>
   )
 }

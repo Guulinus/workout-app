@@ -1,0 +1,389 @@
+import { AnimatePresence, motion } from 'motion/react'
+import { Camera, Check, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSettings } from '@/app/hooks'
+import { db } from '@/db/db'
+import { beep, keepAwake, speak, unlockAudio } from '@/lib/device'
+import { uid } from '@/lib/id'
+import type { Exercise } from '@/lib/types'
+import { cx } from '@/ui'
+import { ISSUES, createAnalyzer, setupHint, type Analyzer, type Output, type PushupMode } from './analyzers'
+import { getFace, getPose, luminance } from './engine'
+import { BONES, type Landmark } from './geometry'
+
+export interface CameraResult {
+  reps: number
+  seconds: number
+  formScore: number
+  proofId: string
+}
+
+type Phase = 'setup' | 'countdown' | 'live'
+
+interface Snap {
+  t: number
+  canvas: HTMLCanvasElement
+}
+
+const SNAP_W = 320
+
+function drawSkeleton(ctx: CanvasRenderingContext2D, lm: Landmark[], w: number, h: number, bad: number[], accent: string) {
+  const ok = (i: number) => (lm[i]?.visibility ?? 0) > 0.45
+  ctx.lineCap = 'round'
+  ctx.lineWidth = Math.max(3, w / 140)
+  ctx.shadowColor = 'rgba(0,0,0,0.45)'
+  ctx.shadowBlur = 6
+  for (const [a, b] of BONES) {
+    if (!ok(a) || !ok(b)) continue
+    ctx.strokeStyle = bad.includes(a) || bad.includes(b) ? '#ff453a' : accent
+    ctx.beginPath()
+    ctx.moveTo(lm[a].x * w, lm[a].y * h)
+    ctx.lineTo(lm[b].x * w, lm[b].y * h)
+    ctx.stroke()
+  }
+  ctx.shadowBlur = 0
+  for (const i of [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
+    if (!ok(i)) continue
+    ctx.fillStyle = bad.includes(i) ? '#ff453a' : '#ffffff'
+    ctx.beginPath()
+    ctx.arc(lm[i].x * w, lm[i].y * h, Math.max(4, w / 110), 0, Math.PI * 2)
+    ctx.fill()
+  }
+}
+
+export function CameraCounter({
+  ex,
+  target,
+  sessionId,
+  onDone,
+  onClose,
+}: {
+  ex: Exercise
+  /** target reps, or seconds for holds */
+  target: number
+  sessionId?: string
+  onDone: (r: CameraResult) => void
+  onClose: () => void
+}) {
+  const settings = useSettings()
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const analyzerRef = useRef<Analyzer | null>(null)
+  const phaseRef = useRef<Phase>('setup')
+  const snapsRef = useRef<Snap[]>([])
+  const proofRef = useRef<{ t: number; blob: Promise<Blob | null> }[]>([])
+  const repTimes = useRef<number[]>([])
+  const lastCue = useRef(0)
+  const [phase, setPhase] = useState<Phase>('setup')
+  const [mode, setMode] = useState<PushupMode>('face')
+  const [facing, setFacing] = useState<'user' | 'environment'>('user')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [count, setCount] = useState(0)
+  const [seconds, setSeconds] = useState(0)
+  const [out, setOut] = useState<Output>({ status: 'searching' })
+  const [repScores, setRepScores] = useState<number[]>([])
+  const [countdown, setCountdown] = useState(3)
+  const [saving, setSaving] = useState(false)
+
+  const isPushup = ex.camera === 'pushup'
+  const needsFace = isPushup && mode === 'face'
+  const hold = ex.load === 'time'
+  const accent = settings.accent
+
+  // ---------- camera stream ----------
+  useEffect(() => {
+    let stream: MediaStream | null = null
+    let cancelled = false
+    void keepAwake(true)
+    navigator.mediaDevices
+      ?.getUserMedia({ video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+      .then((s) => {
+        if (cancelled) return s.getTracks().forEach((t) => t.stop())
+        stream = s
+        const v = videoRef.current
+        if (v) {
+          v.srcObject = s
+          void v.play()
+        }
+      })
+      .catch((e: Error) => {
+        setError(
+          e.name === 'NotAllowedError'
+            ? 'Kein Zugriff auf die Kamera. Erlaube ihn in den iPhone-Einstellungen unter Safari → Kamera und öffne die App neu.'
+            : 'Die Kamera konnte nicht gestartet werden.',
+        )
+      })
+    if (!navigator.mediaDevices) setError('Die Kamera ist hier nicht verfügbar. Öffne die App über HTTPS oder vom Home-Bildschirm.')
+    return () => {
+      cancelled = true
+      stream?.getTracks().forEach((t) => t.stop())
+      void keepAwake(false)
+    }
+  }, [facing])
+
+  // ---------- models ----------
+  useEffect(() => {
+    setLoading(true)
+    const p = needsFace ? getFace() : getPose()
+    p.then(() => setLoading(false)).catch(() => setError('Die Bewegungserkennung konnte nicht geladen werden. Beim ersten Mal braucht es Internet (ca. 20 MB).'))
+  }, [needsFace])
+
+  // ---------- new analyzer when the mode changes ----------
+  useEffect(() => {
+    analyzerRef.current = createAnalyzer(ex, mode)
+  }, [ex, mode])
+
+  // ---------- capture a small composite frame (video + skeleton) for the proof ----------
+  const capture = useCallback((t: number) => {
+    const v = videoRef.current
+    const overlay = canvasRef.current
+    if (!v || !overlay || !v.videoWidth) return
+    const h = Math.round((SNAP_W * v.videoHeight) / v.videoWidth)
+    const recycled = snapsRef.current.length >= 12 ? snapsRef.current.shift()!.canvas : document.createElement('canvas')
+    recycled.width = SNAP_W
+    recycled.height = h
+    const ctx = recycled.getContext('2d')!
+    ctx.save()
+    if (facing === 'user') {
+      ctx.translate(SNAP_W, 0)
+      ctx.scale(-1, 1)
+    }
+    ctx.drawImage(v, 0, 0, SNAP_W, h)
+    ctx.drawImage(overlay, 0, 0, SNAP_W, h)
+    ctx.restore()
+    snapsRef.current.push({ t, canvas: recycled })
+  }, [facing])
+
+  const keepProof = useCallback((t: number) => {
+    const snaps = snapsRef.current
+    if (!snaps.length) return
+    const best = snaps.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a))
+    const copy = document.createElement('canvas')
+    copy.width = best.canvas.width
+    copy.height = best.canvas.height
+    copy.getContext('2d')!.drawImage(best.canvas, 0, 0)
+    proofRef.current.push({ t, blob: new Promise((res) => copy.toBlob(res, 'image/jpeg', 0.72)) })
+  }, [])
+
+  // ---------- detection loop ----------
+  useEffect(() => {
+    let raf = 0
+    let lastVideoTime = -1
+    let lastSnap = 0
+    let lastHoldProof = 0
+    let stopped = false
+    const loop = async () => {
+      if (stopped) return
+      const v = videoRef.current
+      const c = canvasRef.current
+      const a = analyzerRef.current
+      if (v && c && a && !loading && v.readyState >= 2 && v.currentTime !== lastVideoTime) {
+        lastVideoTime = v.currentTime
+        const now = performance.now()
+        if (c.width !== v.videoWidth) {
+          c.width = v.videoWidth
+          c.height = v.videoHeight
+        }
+        const ctx = c.getContext('2d')!
+        ctx.clearRect(0, 0, c.width, c.height)
+        const aspect = v.videoWidth / v.videoHeight
+        let pose: Landmark[] | undefined
+        let faceBox: { width: number } | undefined
+        try {
+          if (needsFace) {
+            const det = (await getFace()).detectForVideo(v, now)
+            const d = det.detections[0]?.boundingBox
+            if (d) {
+              faceBox = { width: d.width / v.videoWidth }
+              ctx.strokeStyle = accent
+              ctx.lineWidth = 4
+              ctx.beginPath()
+              ctx.roundRect(d.originX, d.originY, d.width, d.height, 18)
+              ctx.stroke()
+            }
+          } else {
+            const res = (await getPose()).detectForVideo(v, now)
+            pose = res.landmarks[0]
+          }
+        } catch {
+          /* a dropped frame is fine */
+        }
+        const lum = needsFace ? luminance(v) : undefined
+        const live = phaseRef.current === 'live'
+        const o = live ? a.process({ t: now, pose, face: faceBox, luminance: lum, aspect }) : { status: pose || faceBox ? 'ready' : 'searching', hint: undefined } as Output
+        if (pose) drawSkeleton(ctx, pose, c.width, c.height, o.bad ?? [], accent)
+
+        if (live) {
+          if (now - lastSnap > 120) {
+            lastSnap = now
+            capture(now)
+          }
+          setOut(o)
+          if (o.rep) {
+            const n = a.count
+            setCount(n)
+            setRepScores((s) => [...s, o.rep!.score])
+            repTimes.current.push(Math.round(now))
+            keepProof(o.rep.bottomT ?? now)
+            if (o.rep.issues.length && now - lastCue.current > 2500) {
+              lastCue.current = now
+              speak(`${n}. ${ISSUES[o.rep.issues[0]]}`, settings.voice)
+            } else speak(String(n), settings.voice)
+            if (n === target) {
+              beep(990, 300, settings.sounds)
+              setTimeout(() => speak('Ziel erreicht', settings.voice), 500)
+            }
+          }
+          if (a.kind === 'hold') {
+            const sec = a.seconds
+            setSeconds(sec)
+            if (o.holding && now - lastHoldProof > 4000) {
+              lastHoldProof = now
+              keepProof(now)
+            }
+            if (Math.floor(sec) === target && Math.floor(sec - 0.05) < target) {
+              beep(990, 300, settings.sounds)
+              speak('Geschafft', settings.voice)
+            }
+          }
+        } else setOut(o)
+      }
+      raf = requestAnimationFrame(() => void loop())
+    }
+    raf = requestAnimationFrame(() => void loop())
+    return () => {
+      stopped = true
+      cancelAnimationFrame(raf)
+    }
+  }, [loading, needsFace, accent, capture, keepProof, settings.voice, settings.sounds, target])
+
+  // ---------- countdown ----------
+  const start = () => {
+    unlockAudio()
+    analyzerRef.current = createAnalyzer(ex, mode)
+    snapsRef.current = []
+    proofRef.current = []
+    repTimes.current = []
+    setCount(0)
+    setSeconds(0)
+    setRepScores([])
+    setPhase('countdown')
+    phaseRef.current = 'countdown'
+    setCountdown(3)
+    beep(660, 120, settings.sounds)
+    let n = 3
+    const t = setInterval(() => {
+      n--
+      if (n > 0) {
+        setCountdown(n)
+        beep(660, 120, settings.sounds)
+      } else {
+        clearInterval(t)
+        beep(990, 250, settings.sounds)
+        speak('Los', settings.voice)
+        setPhase('live')
+        phaseRef.current = 'live'
+      }
+    }, 1000)
+  }
+
+  const finish = async () => {
+    const a = analyzerRef.current
+    if (!a) return
+    setSaving(true)
+    const s = a.summary()
+    // keep at most 3 snapshots: first, middle and last rep
+    const all = proofRef.current
+    const pick = all.length <= 3 ? all : [all[0], all[Math.floor(all.length / 2)], all[all.length - 1]]
+    const images = (await Promise.all(pick.map((p) => p.blob))).filter((b): b is Blob => !!b)
+    const id = uid()
+    await db.proofs.put({ id, sessionId, exerciseId: ex.id, createdAt: Date.now(), reps: s.reps, seconds: s.seconds, formScore: s.score, issues: s.issues, repTimes: repTimes.current, images })
+    onDone({ reps: s.reps, seconds: s.seconds, formScore: s.score, proofId: id })
+  }
+
+  const value = hold ? Math.floor(seconds) : count
+  const done = phase === 'live' && value > 0
+  const mirror = facing === 'user'
+
+  return (
+    <motion.div className="fixed inset-0 z-[70] bg-black text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+      <video ref={videoRef} playsInline muted autoPlay className={cx('absolute inset-0 h-full w-full object-cover', mirror && '-scale-x-100')} />
+      <canvas ref={canvasRef} className={cx('absolute inset-0 h-full w-full object-cover', mirror && '-scale-x-100')} />
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-black/60 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-72 bg-gradient-to-t from-black/75 to-transparent" />
+
+      {/* top bar */}
+      <div className="pt-safe absolute inset-x-0 top-0 flex items-center justify-between px-4">
+        <button onClick={onClose} aria-label="Schliessen" className="press mt-2 grid h-10 w-10 place-items-center rounded-full bg-black/40 backdrop-blur"><X size={22} /></button>
+        <div className="mt-2 max-w-[55%] truncate text-center text-[15px] font-semibold drop-shadow">{ex.title}</div>
+        <button onClick={() => setFacing(facing === 'user' ? 'environment' : 'user')} aria-label="Kamera wechseln" className="press mt-2 grid h-10 w-10 place-items-center rounded-full bg-black/40 backdrop-blur"><RefreshCw size={20} /></button>
+      </div>
+
+      {/* big counter */}
+      {phase === 'live' && (
+        <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+64px)] flex flex-col items-center">
+          <motion.div key={value} initial={{ scale: 1.25 }} animate={{ scale: 1 }} transition={{ type: 'spring', damping: 14, stiffness: 400 }} className="num text-[112px] font-bold leading-none drop-shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
+            {value}
+          </motion.div>
+          <div className="num -mt-1 text-[17px] font-semibold opacity-80">{hold ? `von ${target} Sek.` : `von ${target}`}</div>
+          {repScores.length > 0 && (
+            <div className="mt-3 flex max-w-[80%] flex-wrap justify-center gap-1.5">
+              {repScores.map((s, i) => (
+                <span key={i} className="h-2.5 w-2.5 rounded-full" style={{ background: s >= 90 ? '#30d158' : s >= 65 ? '#ffd60a' : '#ff453a' }} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* countdown */}
+      <AnimatePresence>
+        {phase === 'countdown' && (
+          <motion.div key={countdown} initial={{ scale: 1.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ opacity: 0 }} className="num pointer-events-none absolute inset-0 grid place-items-center text-[160px] font-bold drop-shadow-lg">
+            {countdown}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* bottom area */}
+      <div className="pb-safe absolute inset-x-0 bottom-0 px-4">
+        {error ? (
+          <div className="mb-4 rounded-[18px] bg-black/60 p-4 text-[15px] backdrop-blur">{error}</div>
+        ) : phase === 'setup' ? (
+          <div className="mb-4 rounded-[22px] bg-black/55 p-4 backdrop-blur-xl">
+            {isPushup && (
+              <div className="mb-3 flex rounded-[10px] bg-white/15 p-0.5">
+                {([['face', 'Handy unter der Brust'], ['side', 'Handy seitlich']] as const).map(([m, l]) => (
+                  <button key={m} onClick={() => setMode(m)} className={cx('h-9 flex-1 rounded-[8px] text-[14px] font-semibold', mode === m ? 'bg-white text-black' : 'text-white')}>{l}</button>
+                ))}
+              </div>
+            )}
+            <p className="text-[15px] leading-snug text-white/90">{setupHint(ex, mode)}</p>
+            <div className="mt-2 flex items-center gap-2 text-[13px] text-white/70">
+              <span className={cx('h-2 w-2 rounded-full', loading ? 'animate-pulse bg-white/60' : out.status === 'searching' ? 'bg-[#ffd60a]' : 'bg-[#30d158]')} />
+              {loading ? 'Bewegungserkennung lädt …' : out.status === 'searching' ? (needsFace ? 'Kein Gesicht erkannt' : 'Noch kein Körper erkannt') : needsFace ? 'Gesicht erkannt' : 'Körper erkannt'}
+            </div>
+            <button onClick={start} disabled={loading} className="press mt-3 flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-[var(--accent)] text-[17px] font-semibold disabled:opacity-40">
+              <Camera size={20} /> Start
+            </button>
+          </div>
+        ) : phase === 'live' ? (
+          <div className="mb-4 space-y-3">
+            <AnimatePresence mode="wait">
+              {(out.hint || out.status !== 'ready') && (
+                <motion.div key={out.hint ?? out.status} initial={{ y: 8, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ opacity: 0 }} className={cx('mx-auto w-fit rounded-full px-4 py-2 text-[15px] font-semibold backdrop-blur', out.bad?.length ? 'bg-[#ff453a]/85' : 'bg-black/55')}>
+                  {out.hint ?? (out.status === 'calibrating' ? 'Kurz ruhig halten …' : 'Suche dich im Bild …')}
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <button onClick={finish} disabled={!done || saving} className="press flex h-[56px] w-full items-center justify-center gap-2 rounded-[16px] bg-white text-[17px] font-semibold text-black disabled:opacity-40">
+              {done ? <><Check size={22} strokeWidth={3} /> Fertig, {hold ? `${value} Sek.` : `${value} Wdh.`} übernehmen</> : 'Warte auf die erste Wiederholung'}
+            </button>
+            <p className="flex items-center justify-center gap-1.5 text-[12px] text-white/60"><ShieldCheck size={14} /> Bilder bleiben auf deinem Gerät</p>
+          </div>
+        ) : null}
+      </div>
+    </motion.div>
+  )
+}

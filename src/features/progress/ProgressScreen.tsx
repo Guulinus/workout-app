@@ -94,16 +94,18 @@ export function ProgressScreen() {
   )
 }
 
+const Soon = () => <span className="shrink-0 rounded-full bg-[var(--fill)] px-2.5 py-1 text-[12px] font-semibold text-[color:var(--ink-2)]">Bald</span>
+
 export function NutritionScreen() {
   return (
     <Screen title="Ernährung">
-      <p className="px-5 text-[15px] text-[color:var(--ink-2)]">Dieser Bereich wird gerade gebaut. Geplant sind:</p>
+      <p className="px-5 text-[15px] text-[color:var(--ink-2)]">Dieser Bereich kommt mit dem nächsten Update. Geplant sind:</p>
       <Section>
-        <Row icon={Barcode} iconColor="var(--color-sage)" title="Barcode scannen" subtitle="Makros, Nutri-Score und Gesundheits-Check" />
-        <Row icon={Camera} iconColor="var(--color-sky)" title="Essen fotografieren" subtitle="Erkennung direkt auf dem Handy" />
-        <Row icon={Apple} iconColor="var(--color-ember)" title="Tagebuch und Ziele" subtitle="Kalorien, Protein, Kohlenhydrate, Fett, Wasser" />
-        <Row icon={CalendarRange} iconColor="var(--color-plum)" title="Essensplan und Rezepte" />
-        <Row icon={ShoppingCart} iconColor="var(--color-sun)" title="Einkaufsliste" />
+        <Row icon={Barcode} iconColor="var(--color-sage)" title="Barcode scannen" subtitle="Makros, Nutri-Score, Gesundheits-Check" right={<Soon />} />
+        <Row icon={Camera} iconColor="var(--color-sky)" title="Essen fotografieren" subtitle="Erkennung direkt auf dem Handy" right={<Soon />} />
+        <Row icon={Apple} iconColor="var(--color-ember)" title="Tagebuch und Ziele" subtitle="Kalorien, Makros, Wasser" right={<Soon />} />
+        <Row icon={CalendarRange} iconColor="var(--color-plum)" title="Essensplan und Rezepte" right={<Soon />} />
+        <Row icon={ShoppingCart} iconColor="var(--color-sun)" title="Einkaufsliste" right={<Soon />} />
       </Section>
     </Screen>
   )

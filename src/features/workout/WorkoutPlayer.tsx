@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Info, MoreHorizontal, Pause, Play, Plus, SkipForward, Trash2, Trophy, X } from 'lucide-react'
+import { ArrowLeftRight, Camera, Check, ChevronLeft, ChevronRight, Info, MoreHorizontal, Pause, Play, Plus, ShieldCheck, SkipForward, Trash2, Trophy, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useActivePlan, useCatalog, useNow, useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -10,6 +10,8 @@ import { ExerciseImage } from '@/features/exercises/ExerciseImage'
 import { ExerciseRow, LibraryScreen } from '@/features/exercises/LibraryScreen'
 import { targetLabel } from '@/features/training/TrainingScreens'
 import { Button, Row, Section, Sheet, cx } from '@/ui'
+import { db } from '@/db/db'
+import { CameraCounter } from '@/features/camera/CameraCounter'
 import { buildSession, completeSession, freeSession, lastPerformance, newExerciseEntry, useWorkout, type ProgressNote } from './workoutStore'
 
 function NumInput({ value, onChange, step = 1, label, done }: { value: number | undefined; onChange: (v: number) => void; step?: number; label: string; done?: boolean }) {
@@ -122,6 +124,7 @@ export function WorkoutPlayer() {
   const [finishing, setFinishing] = useState(false)
   const [discard, setDiscard] = useState(false)
   const [hold, setHold] = useState<{ ei: number; si: number; seconds: number } | null>(null)
+  const [cam, setCam] = useState<{ ei: number; si: number } | null>(null)
   const [summary, setSummary] = useState<{ notes: ProgressNote[]; minutes: number; sets: number; volume: number } | null>(null)
 
   // create the session once per opening (never again after finishing)
@@ -277,7 +280,7 @@ export function WorkoutPlayer() {
                 <motion.div key={w.current} initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.2 }}>
                   <div className="mx-4 mt-4 flex gap-3.5">
                     <button onClick={() => setInfo(true)} className="press shrink-0" aria-label="Anleitung">
-                      <ExerciseImage ex={ex} animate className="h-28 w-36" rounded="rounded-[16px]" />
+                      <ExerciseImage ex={ex} animate className="h-28 w-[168px]" rounded="rounded-[16px]" />
                     </button>
                     <div className="min-w-0 flex-1 py-1">
                       <div className="text-[13px] font-medium text-[color:var(--ink-2)]">Übung {w.current + 1} von {session!.exercises.length}</div>
@@ -318,7 +321,7 @@ export function WorkoutPlayer() {
                           <NumInput label={`Wiederholungen Satz ${si + 1}`} value={s.reps} done={s.done} onChange={(v) => w.updateSet(w.current, si, { reps: v })} />
                         )}
                         <button aria-label={s.done ? 'Satz zurücksetzen' : 'Satz abhaken'} onClick={() => completeSet(si)} className={cx('press grid h-10 w-12 place-items-center rounded-[10px] transition-colors', s.done ? 'bg-[var(--color-sage)] text-white' : 'bg-[var(--fill)] text-[color:var(--ink-3)]')}>
-                          <Check size={22} strokeWidth={3} />
+                          {s.camera ? <ShieldCheck size={22} strokeWidth={2.6} /> : <Check size={22} strokeWidth={3} />}
                         </button>
                       </div>
                     ))}
@@ -327,6 +330,14 @@ export function WorkoutPlayer() {
                     </button>
                   </div>
 
+                  {cur.sets.some((x) => !x.done) && (
+                    <div className="mx-4 mt-3">
+                      <Button className="w-full" icon={Camera} onClick={() => setCam({ ei: w.current, si: cur.sets.findIndex((x) => !x.done) })}>
+                        Mit Kamera {ex.load === 'time' ? 'messen' : 'zählen'}
+                      </Button>
+                      <p className="mt-1.5 text-center text-[13px] text-[color:var(--ink-3)]">Zählt automatisch, prüft die Form und speichert ein Beweisbild.</p>
+                    </div>
+                  )}
                   <div className="mx-4 mt-3 flex gap-2">
                     <Button size="md" variant="tinted" className="flex-1" icon={Info} onClick={() => setInfo(true)}>Anleitung</Button>
                     {alternatives.length > 0 && <Button size="md" variant="tinted" className="flex-1" icon={ArrowLeftRight} onClick={() => setSwap(true)}>Tauschen</Button>}
@@ -350,6 +361,28 @@ export function WorkoutPlayer() {
           </div>
         </>
       )}
+
+      {cam && session && (() => {
+        const entry = session.exercises[cam.ei]
+        const cx2 = entry ? catalog?.get(entry.exerciseId) : undefined
+        if (!entry || !cx2) return null
+        const target = cx2.load === 'time' ? entry.target.seconds ?? 30 : entry.target.repMax
+        return (
+          <CameraCounter
+            ex={cx2}
+            target={target}
+            sessionId={session.id}
+            onClose={() => setCam(null)}
+            onDone={(r) => {
+              const c = cam
+              setCam(null)
+              if (w.current !== c.ei) w.setCurrent(c.ei)
+              w.updateSet(c.ei, c.si, { ...(cx2.load === 'time' ? { seconds: r.seconds } : { reps: r.reps }), camera: true, formScore: r.formScore, proofId: r.proofId })
+              completeSet(c.si)
+            }}
+          />
+        )
+      })()}
 
       {hold && (
         <HoldTimer
@@ -376,7 +409,7 @@ export function WorkoutPlayer() {
       <Sheet open={info} onClose={() => setInfo(false)} title={ex?.title}>
         {ex && (
           <>
-            <div className="mx-4"><ExerciseImage ex={ex} animate className="aspect-[4/3] w-full" rounded="rounded-[18px]" /></div>
+            <div className="mx-4"><ExerciseImage ex={ex} animate className="aspect-[3/2] w-full" rounded="rounded-[18px]" /></div>
             <ol className="mx-5 mt-4 space-y-3">
               {(ex.stepsDe ?? ex.steps).map((s, i) => (
                 <li key={i} className="flex gap-3"><span className="num grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[var(--fill)] text-[13px] font-bold">{i + 1}</span><span className="text-[16px]">{s}</span></li>
@@ -418,7 +451,7 @@ export function WorkoutPlayer() {
       <Sheet open={discard} onClose={() => setDiscard(false)} title="Training verwerfen?">
         <p className="mx-6 text-center text-[15px] text-[color:var(--ink-2)]">Alle Sätze dieses Trainings werden gelöscht. Dein Plan bleibt unverändert.</p>
         <div className="mx-4 mt-5 space-y-2">
-          <Button variant="danger" className="w-full" onClick={() => { w.discard(); setDiscard(false); close() }}>Verwerfen</Button>
+          <Button variant="danger" className="w-full" onClick={() => { if (session) void db.proofs.where('sessionId').equals(session.id).delete(); w.discard(); setDiscard(false); close() }}>Verwerfen</Button>
           <Button variant="plain" className="w-full" onClick={() => setDiscard(false)}>Weitertrainieren</Button>
         </div>
       </Sheet>

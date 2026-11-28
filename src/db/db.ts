@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Exercise, Plan, Profile, Readiness, Session, Settings, WeightEntry } from '@/lib/types'
+import type { Exercise, Plan, Profile, Proof, Readiness, Session, Settings, WeightEntry } from '@/lib/types'
 
 export class ForgeDB extends Dexie {
   profile!: EntityTable<Profile, 'id'>
@@ -9,6 +9,7 @@ export class ForgeDB extends Dexie {
   weights!: EntityTable<WeightEntry, 'id'>
   readiness!: EntityTable<Readiness, 'date'>
   customExercises!: EntityTable<Exercise, 'id'>
+  proofs!: EntityTable<Proof, 'id'>
 
   constructor() {
     super('forge')
@@ -21,6 +22,7 @@ export class ForgeDB extends Dexie {
       readiness: 'date',
       customExercises: 'id',
     })
+    this.version(2).stores({ proofs: 'id, sessionId, exerciseId, createdAt' })
   }
 }
 

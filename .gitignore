@@ -4,3 +4,5 @@ dev-dist
 .free-exercise-db
 *.local
 .DS_Store
+public/mediapipe
+*.tsbuildinfo

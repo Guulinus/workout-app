@@ -16,11 +16,23 @@ export type Route =
   | { name: 'trainingSettings' }
   | { name: 'data' }
   | { name: 'tools' }
+  | { name: 'display' }
+
+/** A screen in a tab's stack. `k` is a stable key for animations. */
+export interface Entry {
+  k: number
+  route: Route
+}
+
+let seq = 1
+const entry = (route: Route): Entry => ({ k: seq++, route })
+const root = (): Entry[] => [entry({ name: 'root' })]
 
 interface NavState {
   tab: Tab
-  stacks: Record<Tab, Route[]>
-  dir: 1 | -1
+  /** tabs that were opened at least once (kept mounted afterwards) */
+  visited: Tab[]
+  stacks: Record<Tab, Entry[]>
   setTab: (t: Tab) => void
   push: (r: Route) => void
   pop: () => void
@@ -30,20 +42,22 @@ interface NavState {
   closeWorkout: () => void
 }
 
-const root = (): Route[] => [{ name: 'root' }]
-
 export const useNav = create<NavState>((set) => ({
   tab: 'today',
+  visited: ['today'],
   stacks: { today: root(), training: root(), nutrition: root(), progress: root(), profile: root() },
-  dir: 1,
   setTab: (t) =>
-    set((s) => (s.tab === t ? { stacks: { ...s.stacks, [t]: root() }, dir: -1 } : { tab: t, dir: 1 })),
-  push: (r) => set((s) => ({ stacks: { ...s.stacks, [s.tab]: [...s.stacks[s.tab], r] }, dir: 1 })),
+    set((s) => {
+      // tapping the active tab pops back to its first screen (like iOS)
+      if (s.tab === t) return { stacks: { ...s.stacks, [t]: s.stacks[t].slice(0, 1) } }
+      return { tab: t, visited: s.visited.includes(t) ? s.visited : [...s.visited, t] }
+    }),
+  push: (r) => set((s) => ({ stacks: { ...s.stacks, [s.tab]: [...s.stacks[s.tab], entry(r)] } })),
   pop: () =>
     set((s) => {
       const st = s.stacks[s.tab]
       if (st.length <= 1) return s
-      return { stacks: { ...s.stacks, [s.tab]: st.slice(0, -1) }, dir: -1 }
+      return { stacks: { ...s.stacks, [s.tab]: st.slice(0, -1) } }
     }),
   workout: null,
   openWorkout: (w) => set({ workout: w }),
@@ -52,5 +66,9 @@ export const useNav = create<NavState>((set) => ({
 
 /** Push a route inside a specific tab (switching to it). */
 export function goTo(tab: Tab, r: Route) {
-  useNav.setState((s) => ({ tab, stacks: { ...s.stacks, [tab]: [...s.stacks[tab], r] }, dir: 1 }))
+  useNav.setState((s) => ({
+    tab,
+    visited: s.visited.includes(tab) ? s.visited : [...s.visited, tab],
+    stacks: { ...s.stacks, [tab]: [...s.stacks[tab], entry(r)] },
+  }))
 }

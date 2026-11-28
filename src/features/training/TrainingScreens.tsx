@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ArrowLeftRight, Calculator, CalendarDays, Dumbbell, History, Info, ListPlus, Play, Plus, RefreshCw, Settings2, Trash2, Zap } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { ArrowLeftRight, Calculator, CalendarDays, Dumbbell, History, Info, ListPlus, Play, Plus, RefreshCw, Settings2, ShieldCheck, Trash2, Zap } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { useActivePlan, useCatalog, useProfile } from '@/app/hooks'
 import { useNav } from '@/app/nav'
 import { db } from '@/db/db'
@@ -113,7 +113,7 @@ export function PlanDayScreen({ dayId }: { dayId: string }) {
         {editing && editingEx && edit !== null && (
           <>
             <div className="mx-4 mt-2 flex items-center gap-3">
-              <ExerciseImage ex={editingEx} animate className="h-24 w-32 shrink-0" />
+              <ExerciseImage ex={editingEx} animate className="h-24 w-36 shrink-0" />
               <div className="text-[15px] text-[color:var(--ink-2)]">{targetLabel(editing, editingEx)}<br />Pause {formatDuration(editing.restSec)}</div>
             </div>
             <Section>
@@ -268,27 +268,55 @@ export function HistoryScreen() {
   )
 }
 
+function ProofImage({ blob }: { blob: Blob }) {
+  const [url, setUrl] = useState<string>()
+  useEffect(() => {
+    const u = URL.createObjectURL(blob)
+    setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [blob])
+  return url ? <img src={url} alt="Beweisbild mit erkanntem Skelett" className="h-28 w-auto shrink-0 rounded-[10px] object-cover" /> : null
+}
+
 export function SessionScreen({ id }: { id: string }) {
   const s = useLiveQuery(() => db.sessions.get(id), [id])
+  const proofs = useLiveQuery(() => db.proofs.where('sessionId').equals(id).toArray(), [id])
   const catalog = useCatalog()
   const pop = useNav((st) => st.pop)
   if (!s) return <Screen title="Training" back>{null}</Screen>
+  const byId = new Map((proofs ?? []).map((p) => [p.id, p]))
   return (
     <Screen title={s.dayName} back="Verlauf">
       <p className="-mt-1 px-5 text-[15px] text-[color:var(--ink-2)]">{new Date(s.startedAt).toLocaleString('de-CH', { dateStyle: 'full', timeStyle: 'short' })}</p>
       {s.exercises.map((e, i) => {
         const ex = catalog?.get(e.exerciseId)
+        const done = e.sets.filter((x) => x.done)
+        if (!done.length) return null
         return (
           <Section key={i} title={ex?.title ?? e.exerciseId}>
-            {e.sets.filter((x) => x.done).map((x, j) => (
-              <Row key={j} title={`Satz ${j + 1}`} value={<span className="num">{x.seconds ? `${x.seconds} Sek.` : x.weightKg ? `${x.reps} × ${x.weightKg} kg` : `${x.reps} Wdh.`}{x.camera ? ' (Kamera)' : ''}</span>} />
-            ))}
+            {done.map((x, j) => {
+              const proof = x.proofId ? byId.get(x.proofId) : undefined
+              return (
+                <div key={j}>
+                  <Row
+                    title={`Satz ${j + 1}`}
+                    subtitle={x.camera ? <span className="inline-flex items-center gap-1 text-[color:var(--color-sage)]"><ShieldCheck size={14} /> Mit Kamera bestätigt{x.formScore ? `, Form ${x.formScore}%` : ''}</span> : undefined}
+                    value={<span className="num">{x.seconds ? `${x.seconds} Sek.` : x.weightKg ? `${x.reps} × ${x.weightKg} kg` : `${x.reps} Wdh.`}</span>}
+                  />
+                  {proof && proof.images.length > 0 && (
+                    <div className="no-scrollbar flex gap-2 overflow-x-auto border-b border-[color:var(--line)] px-4 pb-3">
+                      {proof.images.map((b, k) => <ProofImage key={k} blob={b} />)}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </Section>
         )
       })}
       {s.note && <Section title="Notiz"><p className="px-4 py-3">{s.note}</p></Section>}
       <Section>
-        <Row icon={Trash2} iconColor="var(--color-danger)" title="Training löschen" destructive onClick={async () => { await db.sessions.delete(id); pop() }} />
+        <Row icon={Trash2} iconColor="var(--color-danger)" title="Training löschen" destructive onClick={async () => { await db.proofs.where('sessionId').equals(id).delete(); await db.sessions.delete(id); pop() }} />
       </Section>
     </Screen>
   )
