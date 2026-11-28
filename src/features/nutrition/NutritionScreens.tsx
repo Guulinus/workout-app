@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { motion } from 'motion/react'
-import { AlertTriangle, Barcode, BookOpen, CalendarRange, Camera, ChevronLeft, ChevronRight, Droplet, Heart, ImagePlus, Loader2, Minus, Plus, Search, ShoppingCart, Sparkles, Target, Trash2, X, Zap } from 'lucide-react'
+import { AlertTriangle, Barcode, BookOpen, Check, CalendarRange, Camera, ChevronLeft, ChevronRight, Droplet, Heart, ImagePlus, Loader2, Minus, Plus, Search, ShoppingCart, Sparkles, Target, Trash2, X, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -12,7 +12,9 @@ import { macroTargets } from '@/lib/tdee'
 import type { Food, FoodEntry, Meal } from '@/lib/types'
 import { Button, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, cx } from '@/ui'
 import { BarcodeScanner } from './BarcodeScanner'
+import { AlternativesCard } from './AlternativesCard'
 import { fileToBitmap, preloadFoodModel, recognizeFood, type Guess } from './foodAi'
+import { AiError, analyzeFoodPhoto, toDataUrl, type AiItem, type AiResult } from './cloudAi'
 import { healthReport } from './health'
 import { MEALS, fmt, forAmount, kcalFromMacros, makeEntry, mealForTime, sumEntries } from './nutrients'
 import { OffError, fetchByBarcode, searchProducts } from './off'
@@ -372,29 +374,80 @@ function BarcodeTab({ onPick, onCustom }: { onPick: (f: Food) => void; onCustom:
   )
 }
 
-function PhotoTab({ onPick }: { onPick: (f: Food) => void }) {
+function AiItemsCard({ result, onAdd }: { result: AiResult; onAdd: (items: AiItem[]) => void }) {
+  // grams can be adjusted per item; nutrients scale with the amount
+  const [rows, setRows] = useState(() => result.items.map((i) => ({ ...i, base: i.grams, on: true })))
+  const scaled = rows.map((r) => {
+    const f = r.grams / Math.max(1, r.base)
+    return { ...r, kcal: Math.round(r.kcal * f), protein: Math.round(r.protein * f * 10) / 10, carbs: Math.round(r.carbs * f * 10) / 10, fat: Math.round(r.fat * f * 10) / 10 }
+  })
+  const total = sumEntries(scaled.filter((r) => r.on))
+  return (
+    <>
+      <Section title={`Erkannt${result.confidence ? `, ${Math.round(result.confidence * 100)} % sicher` : ''}`} footer="Schätzung der KI. Passe die Mengen an, falls sie nicht stimmen.">
+        {scaled.map((r, k) => (
+          <div key={k} className={cx('flex min-h-[60px] items-center gap-3 border-b border-[color:var(--line)] px-4 last:border-b-0', !r.on && 'opacity-45')}>
+            <button aria-label={r.on ? 'Abwählen' : 'Auswählen'} onClick={() => setRows(rows.map((x, j) => (j === k ? { ...x, on: !x.on } : x)))} className={cx('grid h-6 w-6 shrink-0 place-items-center rounded-full border-2', r.on ? 'border-[color:var(--color-sage)] bg-[var(--color-sage)] text-white' : 'border-[color:var(--ink-3)]')}>{r.on && <Check size={14} strokeWidth={3} />}</button>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[16px] font-medium">{r.name}</div>
+              <div className="num text-[13px] text-[color:var(--ink-2)]">{r.kcal} kcal, {fmt(r.protein)} g Protein</div>
+            </div>
+            <Stepper value={r.grams} step={r.grams >= 100 ? 10 : 5} min={5} max={2000} format={(v) => `${v} g`} onChange={(v) => setRows(rows.map((x, j) => (j === k ? { ...x, grams: v } : x)))} />
+          </div>
+        ))}
+      </Section>
+      <div className="mx-4 mt-3">
+        <Button className="w-full" icon={Plus} disabled={!scaled.some((r) => r.on)} onClick={() => onAdd(scaled.filter((r) => r.on))}>
+          {fmt(total.kcal)} kcal eintragen
+        </Button>
+      </div>
+    </>
+  )
+}
+
+function PhotoTab({ onPick, onAddItems }: { onPick: (f: Food) => void; onAddItems: (items: AiItem[]) => void }) {
+  const push = useNav((s) => s.push)
+  const key = useSettings().openrouterKey
   const camRef = useRef<HTMLInputElement>(null)
   const libRef = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
   const [guesses, setGuesses] = useState<Guess[] | null>(null)
+  const [ai, setAi] = useState<AiResult | null>(null)
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => preloadFoodModel(), [])
+  useEffect(() => {
+    if (!key) preloadFoodModel()
+  }, [key])
   useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview])
+
+  const onDevice = async (bmp: ImageBitmap) => {
+    setBusy('Erkenne Gericht auf dem Handy …')
+    setGuesses(await recognizeFood(bmp))
+  }
 
   const onFile = async (file?: File) => {
     if (!file) return
     setPreview(URL.createObjectURL(file))
     setGuesses(null)
+    setAi(null)
     setError(null)
-    setBusy(true)
     try {
       const bmp = await fileToBitmap(file)
-      setGuesses(await recognizeFood(bmp))
+      if (key) {
+        setBusy('Die KI analysiert dein Essen … (ca. 10 Sek.)')
+        try {
+          const r = await analyzeFoodPhoto(toDataUrl(bmp), key)
+          if (r.items.length) setAi(r)
+          else setError('Die KI hat kein Essen erkannt. Versuch es mit einem Foto von oben.')
+        } catch (e) {
+          setError(`${e instanceof AiError ? e.message : 'Die KI ist nicht erreichbar.'} Hier die Erkennung auf dem Handy:`)
+          await onDevice(bmp)
+        }
+      } else await onDevice(bmp)
     } catch {
-      setError('Die Erkennung konnte nicht geladen werden. Beim ersten Mal braucht es Internet (ca. 30 MB), danach geht es offline.')
+      setError('Die Erkennung konnte nicht geladen werden. Beim ersten Mal braucht es Internet.')
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
   const unsure = guesses && guesses[0].p < 0.35
@@ -409,16 +462,20 @@ function PhotoTab({ onPick }: { onPick: (f: Food) => void }) {
       ) : (
         <div className="mx-6 mt-8 text-center">
           <div className="mx-auto grid h-20 w-20 place-items-center rounded-[24px] bg-[color-mix(in_srgb,var(--color-sky)_16%,transparent)] text-[color:var(--color-sky)]"><Sparkles size={36} /></div>
-          <p className="mt-4 text-[17px] font-semibold">Gericht fotografieren</p>
-          <p className="mt-1 text-[15px] text-[color:var(--ink-2)]">Die Erkennung läuft direkt auf deinem Handy. Sie kennt rund 100 typische Gerichte, die Menge stellst du danach selbst ein.</p>
+          <p className="mt-4 text-[17px] font-semibold">Essen fotografieren</p>
+          <p className="mt-1 text-[15px] text-[color:var(--ink-2)]">
+            {key ? 'Die KI erkennt alle Komponenten auf dem Teller und schätzt die Mengen. Am besten von schräg oben fotografieren.' : 'Die Erkennung läuft auf deinem Handy und kennt rund 100 Gerichte. Für genauere Ergebnisse kannst du eine kostenlose KI verbinden.'}
+          </p>
+          {!key && <Button size="sm" variant="tinted" className="mt-3" onClick={() => push({ name: 'nutritionGoals' })}>KI verbinden</Button>}
         </div>
       )}
       <div className="mx-4 mt-4 grid grid-cols-2 gap-2.5">
         <Button icon={Camera} onClick={() => camRef.current?.click()}>Foto machen</Button>
         <Button variant="tinted" icon={ImagePlus} onClick={() => libRef.current?.click()}>Aus Fotos</Button>
       </div>
-      {busy && <p className="mt-5 flex items-center justify-center gap-2 text-[15px] text-[color:var(--ink-2)]"><Loader2 className="animate-spin" size={18} /> Erkenne Gericht …</p>}
+      {busy && <p className="mt-5 flex items-center justify-center gap-2 text-[15px] text-[color:var(--ink-2)]"><Loader2 className="animate-spin" size={18} /> {busy}</p>}
       {error && <p className="mx-6 mt-5 text-center text-[15px] text-[color:var(--color-danger)]">{error}</p>}
+      {ai && <AiItemsCard key={preview ?? ''} result={ai} onAdd={onAddItems} />}
       {guesses && (
         <Section title={unsure ? 'Nicht sicher, welches passt?' : 'Erkannt'} footer="Schätzung. Prüfe die Menge auf der nächsten Seite. Findest du dein Gericht nicht, nutze die Suche.">
           {guesses.map((g) => (
@@ -512,7 +569,19 @@ export function AddFoodScreen({ meal, date, mode = 'search' }: { meal: Meal; dat
       </div>
       {tab === 'search' && <SearchTab onPick={pick} />}
       {tab === 'barcode' && <BarcodeTab onPick={pick} onCustom={(barcode) => setCustom({ barcode })} />}
-      {tab === 'photo' && <PhotoTab onPick={pick} />}
+      {tab === 'photo' && (
+        <PhotoTab
+          onPick={pick}
+          onAddItems={async (items) => {
+            for (const i of items) {
+              const f = 100 / Math.max(1, i.grams)
+              const food: Food = { id: `ai:${uid()}`, name: i.name, per100: { kcal: Math.round(i.kcal * f), protein: i.protein * f, carbs: i.carbs * f, fat: i.fat * f }, source: 'quick' }
+              await db.foodLog.put(makeEntry(food, i.grams, meal, date))
+            }
+            popToRoot()
+          }}
+        />
+      )}
       {tab === 'quick' && (
         <QuickTab
           onCustom={() => setCustom({})}
@@ -641,6 +710,7 @@ export function FoodScreen({ food, meal: initialMeal, date, entryId, grams: init
       </div>
 
       {food.source !== 'quick' && food.source !== 'dish' && <HealthCard food={food} />}
+      {food.source === 'off' && food.barcode && <AlternativesCard key={food.id} food={food} meal={meal} date={date} />}
 
       <Section title={`Pro 100 ${unit}`}>
         <Row title="Kalorien" value={`${fmt(food.per100.kcal)} kcal`} />
@@ -673,6 +743,9 @@ export function NutritionGoalsScreen() {
       </Section>
       <Section>
         <div className="flex items-center justify-between px-4 py-2.5"><span>Wasser</span><Stepper value={s.waterGoalMl} step={250} min={1000} max={6000} format={(v) => `${fmt(v / 1000, 2)} l`} onChange={(v) => saveSettings({ waterGoalMl: v })} /></div>
+      </Section>
+      <Section title="Foto-KI" footer={s.openrouterKey ? 'Verbunden. Fotos werden zur Analyse an OpenRouter geschickt. Der Key bleibt nur auf diesem Gerät gespeichert.' : 'Kostenlos: Erstelle auf openrouter.ai einen Account (nur E-Mail), erzeuge unter „Keys“ einen Key und füge ihn hier ein. Ohne Key läuft die einfachere Erkennung auf dem Handy.'}>
+        <TextField label="API-Key" type="password" value={s.openrouterKey ?? ''} onChange={(v) => saveSettings({ openrouterKey: v.trim() || undefined })} placeholder="sk-or-…" />
       </Section>
       {profile && (
         <Section footer="Berechnet aus Grösse, Gewicht, Alter, Aktivität und Ziel.">

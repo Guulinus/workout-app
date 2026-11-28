@@ -55,7 +55,7 @@ function RestBar() {
   return (
     <AnimatePresence>
       {restUntil && left > 0 && (
-        <motion.div initial={{ y: 120 }} animate={{ y: 0 }} exit={{ y: 120 }} transition={{ type: 'spring', damping: 28, stiffness: 300 }} className="absolute inset-x-3 bottom-[calc(76px+env(safe-area-inset-bottom))] z-30 overflow-hidden rounded-[20px] bg-[#1d1d22] text-white shadow-2xl ring-1 ring-white/10 dark:bg-[#2c2c2e]">
+        <motion.div initial={{ y: 120 }} animate={{ y: 0 }} exit={{ y: 120 }} transition={{ type: 'spring', damping: 28, stiffness: 300 }} className="absolute inset-x-3 bottom-[calc(76px+var(--safe-bottom))] z-30 overflow-hidden rounded-[20px] bg-[#1d1d22] text-white shadow-2xl ring-1 ring-white/10 dark:bg-[#2c2c2e]">
           <div className="absolute inset-y-0 left-0 bg-[color-mix(in_srgb,var(--accent)_45%,transparent)] transition-[width] duration-300 ease-linear" style={{ width: `${(left / restTotal) * 100}%` }} />
           <div className="relative flex items-center gap-3 px-4 py-3">
             <div className="flex-1">
@@ -266,7 +266,7 @@ export function WorkoutPlayer() {
             )}
           </header>
 
-          <div className="scroll-area flex-1 pb-[calc(170px+env(safe-area-inset-bottom))]">
+          <div className="scroll-area flex-1 pb-[calc(170px+var(--safe-bottom))]">
             {!session && <p className="mt-20 text-center text-[color:var(--ink-2)]">Training wird vorbereitet …</p>}
             {session && session.exercises.length === 0 && (
               <div className="mx-8 mt-20 text-center">

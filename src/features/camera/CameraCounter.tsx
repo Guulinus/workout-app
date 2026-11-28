@@ -322,7 +322,7 @@ export function CameraCounter({
 
       {/* big counter */}
       {phase === 'live' && (
-        <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+64px)] flex flex-col items-center">
+        <div className="pointer-events-none absolute inset-x-0 top-[calc(var(--safe-top)+64px)] flex flex-col items-center">
           <motion.div key={value} initial={{ scale: 1.25 }} animate={{ scale: 1 }} transition={{ type: 'spring', damping: 14, stiffness: 400 }} className="num text-[112px] font-bold leading-none drop-shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
             {value}
           </motion.div>

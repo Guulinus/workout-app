@@ -19,6 +19,8 @@ const FIELDS = [
   'image_front_small_url',
   'nutrient_levels',
   'quantity',
+  'categories_tags',
+  'stores',
 ].join(',')
 
 const ALLERGENS_DE: Record<string, string> = {
@@ -82,6 +84,8 @@ export function parseProduct(p: OffProduct, barcode?: string): Food | null {
       : undefined,
     ingredients: String(p.ingredients_text_de || p.ingredients_text || '') || undefined,
     levels: (p.nutrient_levels as Food['levels']) ?? undefined,
+    categories: Array.isArray(p.categories_tags) ? (p.categories_tags as string[]) : undefined,
+    stores: typeof p.stores === 'string' && p.stores.trim() ? p.stores : undefined,
   }
 }
 

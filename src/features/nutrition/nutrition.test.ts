@@ -80,3 +80,15 @@ describe('health score', () => {
     expect(healthReport({ ...base, per100: { kcal: 500, protein: 2, carbs: 60, fat: 25, sugar: 50, satFat: 12, salt: 2 } }).score).toBeLessThan(30)
   })
 })
+
+import { parseAiJson } from './cloudAi'
+describe('AI answer parsing', () => {
+  it('reads JSON even with text or code fences around it', () => {
+    const r = parseAiJson('Hier ist die Analyse:\n```json\n{"items":[{"name":"Reis","grams":"180","kcal":234,"protein":4.8,"carbs":51,"fat":0.5},{"name":"","grams":10}],"confidence":0.8}\n```')!
+    expect(r.items).toEqual([{ name: 'Reis', grams: 180, kcal: 234, protein: 4.8, carbs: 51, fat: 0.5 }])
+    expect(r.confidence).toBe(0.8)
+  })
+  it('returns null for garbage', () => {
+    expect(parseAiJson('Ich sehe kein Essen.')).toBeNull()
+  })
+})

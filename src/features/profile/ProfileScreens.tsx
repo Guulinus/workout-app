@@ -48,7 +48,7 @@ export function ProfileScreen() {
         <Row title="Protein, Kohlenhydrate, Fett" value={`${m.protein} / ${m.carbs} / ${m.fat} g`} />
       </Section>
       <Section footer="Forge ist kostenlos und speichert alles nur auf deinem Gerät. Übungsdaten: free-exercise-db (Public Domain).">
-        <Row icon={Info} iconColor="var(--ink-3)" title="Version" value="0.4" chevron onClick={() => push({ name: 'display' })} />
+        <Row icon={Info} iconColor="var(--ink-3)" title="Version" value="0.5" chevron onClick={() => push({ name: 'display' })} />
       </Section>
     </Screen>
   )
@@ -124,6 +124,10 @@ export function AppearanceScreen() {
             <button key={c} aria-label={`Akzentfarbe ${c}`} onClick={() => saveSettings({ accent: c })} className={cx('press aspect-square rounded-full', s.accent.toLowerCase() === c.toLowerCase() && 'ring-[3px] ring-[var(--ink)] ring-offset-2 ring-offset-[var(--surface)]')} style={{ background: c }} />
           ))}
         </div>
+      </Section>
+      <Section title="Abstände" footer="Falls Zurück-Knopf oder Tab-Leiste auf deinem iPhone zu hoch oder zu tief sitzen. Die Änderung siehst du sofort.">
+        <div className="flex min-h-[52px] items-center justify-between border-b border-[color:var(--line)] px-4"><span>Oben</span><Stepper value={s.adjTop ?? 0} step={4} min={-24} max={48} format={(v) => `${v > 0 ? '+' : ''}${v} px`} onChange={(v) => saveSettings({ adjTop: v })} /></div>
+        <div className="flex min-h-[52px] items-center justify-between px-4"><span>Tab-Leiste</span><Stepper value={s.adjBottom ?? 0} step={4} min={-24} max={48} format={(v) => `${v > 0 ? '+' : ''}${v} px`} onChange={(v) => saveSettings({ adjBottom: v })} /></div>
       </Section>
       <Section title="Einheiten" footer="Gewichte werden intern in kg gespeichert.">
         <div className="p-3">
@@ -206,7 +210,8 @@ export function DisplayInfoScreen() {
   const rows: [string, string][] = [
     ['Bildschirm', `${screen.width} × ${screen.height}`],
     ['Fenster', `${innerWidth} × ${innerHeight}`],
-    ['Abstand oben', probe('top')],
+    ['Abstand oben (iOS)', probe('top')],
+    ['Abstand oben (App)', getComputedStyle(document.documentElement).getPropertyValue('--safe-top-min').trim() || '0px'],
     ['Abstand unten', probe('bottom')],
     ['Als App gestartet', isStandalone() ? 'Ja' : 'Nein (Browser)'],
     ['Pixeldichte', `${devicePixelRatio}x`],

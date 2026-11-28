@@ -8,7 +8,8 @@ import { HistoryScreen, PickExerciseScreen, PlanDayScreen, PlanSettingsScreen, S
 import { LibraryScreen } from '@/features/exercises/LibraryScreen'
 import { ExerciseDetail } from '@/features/exercises/ExerciseDetail'
 import { WorkoutPlayer } from '@/features/workout/WorkoutPlayer'
-import { ProgressScreen } from '@/features/progress/ProgressScreen'
+import { BadgesScreen, PhotosScreen, ProgressScreen, RecordsScreen } from '@/features/progress/ProgressScreen'
+import { TimerScreen } from '@/features/training/TimerScreen'
 import { AddFoodScreen, FoodScreen, NutritionGoalsScreen, NutritionScreen } from '@/features/nutrition/NutritionScreens'
 import { MealPlanScreen, RecipeEditScreen, RecipeScreen, RecipesScreen, ShoppingScreen } from '@/features/mealplan/MealPlanScreens'
 import { AppearanceScreen, DataScreen, DisplayInfoScreen, EditProfileScreen, EquipmentScreen, ProfileScreen, TrainingSettingsScreen } from '@/features/profile/ProfileScreens'
@@ -84,6 +85,14 @@ function RouteView({ route, tab }: { route: Route; tab: Tab }) {
       return <RecipeEditScreen id={route.id} copyOf={route.copyOf} />
     case 'shopping':
       return <ShoppingScreen />
+    case 'badges':
+      return <BadgesScreen />
+    case 'records':
+      return <RecordsScreen />
+    case 'photos':
+      return <PhotosScreen />
+    case 'timer':
+      return <TimerScreen />
   }
 }
 

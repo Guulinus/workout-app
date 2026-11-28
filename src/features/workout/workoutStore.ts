@@ -5,6 +5,7 @@ import { uid, todayKey } from '@/lib/id'
 import type { Exercise, Feedback, Plan, PlanExercise, Session, SessionExercise, SetLog } from '@/lib/types'
 import { adjustForDay, advancePlan, progressExercise, readinessScore } from '@/features/plan/progression'
 import { isDeloadWeek, nextBlock } from '@/features/plan/generator'
+import { newRecords } from '@/features/progress/stats'
 
 export interface ProgressNote {
   exerciseId: string
@@ -62,6 +63,10 @@ export function newExerciseEntry(ex: Exercise, restSec: number): SessionExercise
 export async function completeSession(session: Session, feedback: Feedback, catalog: Map<string, Exercise>): Promise<ProgressNote[]> {
   const finished: Session = { ...session, endedAt: Date.now(), feedback }
   const notes: ProgressNote[] = []
+  const before = await db.sessions.toArray()
+  for (const r of newRecords(finished, before)) {
+    notes.push({ exerciseId: r.exerciseId, title: `Neuer Rekord: ${catalog.get(r.exerciseId)?.title ?? ''}`, message: r.text })
+  }
   await db.transaction('rw', [db.sessions, db.plans, db.profile], async () => {
     await db.sessions.put(finished)
     if (!session.planId || !session.dayId) return

@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ArrowLeftRight, Calculator, CalendarDays, Dumbbell, History, Info, ListPlus, Play, Plus, RefreshCw, Settings2, ShieldCheck, Trash2, Zap } from 'lucide-react'
+import { ArrowLeftRight, Calculator, CalendarDays, Dumbbell, History, Info, ListPlus, Play, Plus, RefreshCw, Settings2, ShieldCheck, Timer, Trash2, Zap } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useActivePlan, useCatalog, useProfile } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -11,6 +11,7 @@ import { ExerciseImage } from '@/features/exercises/ExerciseImage'
 import { ExerciseRow, LibraryScreen } from '@/features/exercises/LibraryScreen'
 import { GOALS } from '@/features/onboarding/Onboarding'
 import { formatDuration } from '@/lib/device'
+import { ReminderSection } from './ReminderSection'
 import { Button, Empty, Row, Screen, Section, Segmented, Sheet, Stepper } from '@/ui'
 
 export function targetLabel(t: PlanExercise, ex?: Exercise): string {
@@ -68,6 +69,7 @@ export function TrainingScreen() {
         <Row icon={Zap} iconColor="var(--color-sun)" title="Freies Training" subtitle="Übungen selbst zusammenstellen" chevron onClick={() => openWorkout({ free: true })} />
         <Row icon={Dumbbell} iconColor="var(--color-ember)" title="Übungsbibliothek" subtitle={catalog ? `${catalog.size} Übungen mit Anleitung` : undefined} chevron onClick={() => push({ name: 'library' })} />
         <Row icon={History} iconColor="var(--color-plum)" title="Verlauf" chevron onClick={() => push({ name: 'history' })} />
+        <Row icon={Timer} iconColor="var(--color-danger)" title="Intervall-Timer" subtitle="HIIT, Tabata, EMOM" chevron onClick={() => push({ name: 'timer' })} />
         <Row icon={Calculator} iconColor="var(--color-sky)" title="Rechner" subtitle="1RM und Hantelscheiben" chevron onClick={() => push({ name: 'tools' })} />
       </Section>
     </Screen>
@@ -221,6 +223,7 @@ export function PlanSettingsScreen() {
         <Row icon={RefreshCw} iconColor="var(--accent)" title="Plan neu erstellen" onClick={() => setConfirm(true)} />
         {plan && <Row icon={ListPlus} iconColor="var(--color-plum)" title="Nächsten Block jetzt starten" subtitle="Neue Zusatzübungen, Grundübungen bleiben" onClick={newBlock} />}
       </Section>
+      <ReminderSection />
       <Sheet open={confirm} onClose={() => setConfirm(false)} title="Plan neu erstellen?">
         <p className="mx-6 mt-2 text-center text-[15px] text-[color:var(--ink-2)]">Dein aktueller Plan wird ersetzt. Dein Verlauf bleibt erhalten, und vorgeschlagene Gewichte richten sich weiter nach deinen letzten Trainings.</p>
         <div className="mx-4 mt-5 space-y-2">

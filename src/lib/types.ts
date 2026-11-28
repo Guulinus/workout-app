@@ -198,6 +198,11 @@ export interface Settings {
   restDefaultSec: number
   geminiKey?: string
   geminiModel: string
+  /** OpenRouter key for the food photo AI (stays on this device) */
+  openrouterKey?: string
+  /** fine-tuning of the top / bottom bars in px */
+  adjTop?: number
+  adjBottom?: number
   waterGoalMl: number
   kcalTarget?: number
   proteinTarget?: number
@@ -252,6 +257,10 @@ export interface Food {
   allergens?: string[]
   ingredients?: string
   levels?: Partial<Record<'fat' | 'saturated-fat' | 'sugars' | 'salt', 'low' | 'moderate' | 'high'>>
+  /** Open Food Facts categories, general -> specific */
+  categories?: string[]
+  /** shops where it was seen, e.g. "Migros, Coop" */
+  stores?: string
   favorite?: 0 | 1
   lastUsed?: number
 }
@@ -323,4 +332,23 @@ export interface ShoppingItem {
   category: ShopCategory
   checked: 0 | 1
   manual?: boolean
+}
+
+// ---------- Progress ----------
+export interface Measurement {
+  id: string
+  date: string
+  waist?: number
+  chest?: number
+  hips?: number
+  arm?: number
+  thigh?: number
+  bodyFat?: number
+}
+
+export interface ProgressPhoto {
+  id: string
+  date: string
+  pose: 'front' | 'side' | 'back'
+  blob: Blob
 }

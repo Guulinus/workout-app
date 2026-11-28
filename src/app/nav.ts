@@ -26,6 +26,10 @@ export type Route =
   | { name: 'recipe'; id: string; pick?: { date: string; meal: Meal } }
   | { name: 'recipeEdit'; id?: string; copyOf?: string }
   | { name: 'shopping' }
+  | { name: 'badges' }
+  | { name: 'records' }
+  | { name: 'photos' }
+  | { name: 'timer' }
 
 /** A screen in a tab's stack. `k` is a stable key for animations. */
 export interface Entry {

@@ -1,0 +1,103 @@
+// Food photo analysis with a free vision model on OpenRouter.
+// The user's own key is stored only on the device (settings) and sent only to OpenRouter.
+
+export interface AiItem {
+  name: string
+  grams: number
+  kcal: number
+  protein: number
+  carbs: number
+  fat: number
+}
+
+export interface AiResult {
+  items: AiItem[]
+  confidence: number
+  model: string
+}
+
+/** Preferred free models with image input (tried in this order). */
+const PREFERRED = ['nvidia/nemotron-3.5-super-vl:free', 'google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free']
+
+let modelList: Promise<string[]> | null = null
+/** Free image models currently offered (falls back to the preferred list if the lookup fails). */
+async function freeVisionModels(): Promise<string[]> {
+  modelList ??= fetch('https://openrouter.ai/api/v1/models')
+    .then((r) => r.json())
+    .then((j: { data: { id: string; architecture?: { input_modalities?: string[] } }[] }) => {
+      const free = j.data.filter((m) => m.id.endsWith(':free') && m.architecture?.input_modalities?.includes('image')).map((m) => m.id)
+      return [...PREFERRED.filter((p) => free.includes(p)), ...free.filter((f) => !PREFERRED.includes(f))]
+    })
+    .catch(() => PREFERRED)
+  return modelList
+}
+
+const PROMPT = `Du bist Ernährungsberater. Analysiere das Essen auf dem Foto.
+Liste jede erkennbare Komponente einzeln auf (z.B. Reis, Poulet, Sauce, Salat) mit realistischer Menge in Gramm
+und den Nährwerten für genau diese Menge. Nutze Teller, Besteck und Hände als Grössenreferenz.
+Antworte NUR mit JSON in diesem Format, ohne weiteren Text:
+{"items":[{"name":"deutscher Name","grams":0,"kcal":0,"protein":0,"carbs":0,"fat":0}],"confidence":0.0}
+Wenn kein Essen zu sehen ist: {"items":[],"confidence":0}`
+
+/** Downscale to max 768 px JPEG: faster upload, cheaper for the model, plenty for food. */
+export function toDataUrl(src: CanvasImageSource & { width: number; height: number }, max = 768): string {
+  const scale = Math.min(1, max / Math.max(src.width, src.height))
+  const c = document.createElement('canvas')
+  c.width = Math.round(src.width * scale)
+  c.height = Math.round(src.height * scale)
+  c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.82)
+}
+
+export function parseAiJson(text: string): Omit<AiResult, 'model'> | null {
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  try {
+    const j = JSON.parse(text.slice(start, end + 1)) as { items?: Partial<AiItem>[]; confidence?: number }
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : Number.parseFloat(String(v)) || 0)
+    const items = (j.items ?? [])
+      .filter((i) => i && typeof i.name === 'string' && i.name.trim())
+      .map((i) => ({ name: String(i.name).trim(), grams: Math.round(num(i.grams)), kcal: Math.round(num(i.kcal)), protein: Math.round(num(i.protein) * 10) / 10, carbs: Math.round(num(i.carbs) * 10) / 10, fat: Math.round(num(i.fat) * 10) / 10 }))
+      .filter((i) => i.grams > 0 && i.kcal >= 0)
+    return { items, confidence: Math.max(0, Math.min(1, num(j.confidence))) }
+  } catch {
+    return null
+  }
+}
+
+export class AiError extends Error {}
+
+export async function analyzeFoodPhoto(dataUrl: string, key: string, signal?: AbortSignal): Promise<AiResult> {
+  const models = await freeVisionModels()
+  let lastError = 'Keine kostenlose Bild-KI verfügbar.'
+  for (const model of models.slice(0, 5)) {
+    let res: Response
+    try {
+      res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        signal,
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Forge' },
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          messages: [{ role: 'user', content: [{ type: 'text', text: PROMPT }, { type: 'image_url', image_url: { url: dataUrl } }] }],
+        }),
+      })
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw e
+      throw new AiError('Keine Verbindung zu OpenRouter.')
+    }
+    if (res.status === 401 || res.status === 403) throw new AiError('Der OpenRouter-Key ist ungültig. Prüf ihn unter Ernährung → Ziele → Foto-KI.')
+    const j = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: number }; choices?: { message?: { content?: string } }[] }
+    if (!res.ok || j.error) {
+      // busy (429) or model can't take images (404): try the next free model
+      lastError = res.status === 429 || j.error?.code === 429 ? 'Die kostenlosen KI-Modelle sind gerade ausgelastet. Versuch es in einer Minute nochmal.' : j.error?.message ?? lastError
+      continue
+    }
+    const parsed = parseAiJson(j.choices?.[0]?.message?.content ?? '')
+    if (parsed) return { ...parsed, model }
+    lastError = 'Die KI-Antwort war unvollständig.'
+  }
+  throw new AiError(lastError)
+}

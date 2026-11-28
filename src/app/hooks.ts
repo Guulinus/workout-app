@@ -58,6 +58,11 @@ export function useApplyTheme(settings: Settings) {
   }, [])
   const dark = settings.theme === 'dark' || (settings.theme === 'auto' && systemDark)
   useEffect(() => {
+    const root = document.documentElement
+    root.style.setProperty('--adj-top', `${settings.adjTop ?? 0}px`)
+    root.style.setProperty('--adj-bottom', `${settings.adjBottom ?? 0}px`)
+  }, [settings.adjTop, settings.adjBottom])
+  useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
     document.documentElement.style.setProperty('--accent', settings.accent)
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#000000' : '#f2f3f5')
@@ -71,4 +76,22 @@ export function useNow(intervalMs = 1000) {
     return () => clearInterval(t)
   }, [intervalMs])
   return now
+}
+
+/**
+ * Some iOS versions report a safe-area-inset-top of 0 for home-screen apps,
+ * which puts buttons under the clock. Measure it once and set a sensible minimum.
+ */
+export function applySafeAreaFallback() {
+  const probe = document.createElement('div')
+  probe.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none'
+  document.body.appendChild(probe)
+  const top = probe.getBoundingClientRect().height
+  probe.remove()
+  const ios = /iPhone|iPod/.test(navigator.userAgent)
+  const standalone = (navigator as Navigator & { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches
+  if (ios && standalone && top < 20) {
+    // Dynamic Island phones (≥ 852 pt tall) have a taller status bar than notch phones
+    document.documentElement.style.setProperty('--safe-top-min', screen.height >= 852 ? '59px' : '47px')
+  }
 }

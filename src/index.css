@@ -15,6 +15,15 @@
 }
 
 :root {
+  /* Safe areas. JS adds a fallback for iOS home-screen apps that report 0
+     and the user can fine-tune both in Darstellung. */
+  --safe-top-raw: env(safe-area-inset-top, 0px);
+  --safe-bottom-raw: env(safe-area-inset-bottom, 0px);
+  --safe-top-min: 0px;
+  --adj-top: 0px;
+  --adj-bottom: 0px;
+  --safe-top: calc(max(var(--safe-top-raw), var(--safe-top-min)) + var(--adj-top));
+  --safe-bottom: var(--safe-bottom-raw);
   --accent: #ff6a3d;
   --bg: #f2f3f5;
   --surface: #ffffff;
@@ -103,7 +112,8 @@ button {
 
 /* iOS 26 style floating tab bar: sits low, partly over the home-indicator zone */
 .tabbar {
-  bottom: max(calc(env(safe-area-inset-bottom) - 12px), 12px);
+  /* sits low like the iOS 26 tab bar, partly over the home-indicator zone */
+  bottom: max(calc(var(--safe-bottom) - 26px + var(--adj-bottom)), 6px);
 }
 
 .glass {
@@ -118,10 +128,10 @@ button {
 }
 
 .pt-safe {
-  padding-top: env(safe-area-inset-top);
+  padding-top: var(--safe-top);
 }
 .pb-safe {
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--safe-bottom);
 }
 
 .scroll-area {
