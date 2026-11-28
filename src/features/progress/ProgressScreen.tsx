@@ -236,7 +236,7 @@ export function ProgressScreen() {
         <div className="px-3 pt-3">
           <Segmented value={range} onChange={setRange} options={[{ value: 7, label: '7 Tage' }, { value: 30, label: '30 Tage' }]} />
         </div>
-        <BodyMap load={load} max={range === 7 ? 12 : 40} />
+        <BodyMap load={load} max={range === 7 ? 12 : 40} female={profile?.sex === 'female'} />
       </Section>
 
       <Section title="Abzeichen">

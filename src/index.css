@@ -37,6 +37,11 @@
   --bar: rgba(250, 250, 252, 0.72);
   /* top bars blend into the status bar (same colour as the page) */
   --nav-bar: #f2f3f5;
+  /* body map */
+  --body-base: #d9dbe1;
+  --body-muscle: #c4c7cf;
+  --body-hair: #9a9ea8;
+  --body-stroke: rgba(255, 255, 255, 0.7);
   --shadow-soft: 0 1px 2px rgba(20, 22, 30, 0.04), 0 8px 24px -12px rgba(20, 22, 30, 0.12);
   color-scheme: light;
 }
@@ -52,6 +57,10 @@
   --fill: rgba(120, 120, 128, 0.24);
   --bar: rgba(30, 30, 34, 0.7);
   --nav-bar: #000000;
+  --body-base: #2a2a2f;
+  --body-muscle: #3a3a40;
+  --body-hair: #1f1f23;
+  --body-stroke: rgba(0, 0, 0, 0.55);
   /* hairline edge + faint top light instead of a drop shadow */
   --shadow-soft: 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   color-scheme: dark;
