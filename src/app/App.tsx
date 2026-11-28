@@ -70,7 +70,7 @@ function RouteView({ route, tab }: { route: Route; tab: Tab }) {
     case 'display':
       return <DisplayInfoScreen />
     case 'addFood':
-      return <AddFoodScreen meal={route.meal} date={route.date} mode={route.mode} />
+      return <AddFoodScreen meal={route.meal} date={route.date} mode={route.mode} code={route.code} />
     case 'food':
       return <FoodScreen food={route.food} meal={route.meal} date={route.date} entryId={route.entryId} grams={route.grams} />
     case 'nutritionGoals':

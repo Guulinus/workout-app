@@ -34,6 +34,8 @@ export function BarcodeScanner({ onCode, onClose }: { onCode: (code: string) => 
   const [manual, setManual] = useState(false)
   const [code, setCode] = useState('')
   const [torch, setTorch] = useState(false)
+  // show the picture only once the camera really runs (avoids a small frame that jumps to full screen)
+  const [playing, setPlaying] = useState(false)
   const [torchSupported, setTorchSupported] = useState(false)
   const trackRef = useRef<MediaStreamTrack | null>(null)
 
@@ -111,7 +113,7 @@ export function BarcodeScanner({ onCode, onClose }: { onCode: (code: string) => 
   return (
     <Portal>
     <div className="fixed inset-0 z-[70] bg-black text-white">
-      <video ref={videoRef} playsInline muted autoPlay className="absolute inset-0 h-full w-full object-cover" />
+      <video ref={videoRef} playsInline muted autoPlay onPlaying={() => setPlaying(true)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} className={cx('absolute inset-0 transition-opacity duration-200', playing ? 'opacity-100' : 'opacity-0')} />
       <div className="pointer-events-none absolute inset-0 grid place-items-center">
         <div className="relative h-40 w-[78%] max-w-sm rounded-[22px] shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]">
           <span className="absolute inset-x-6 top-1/2 h-0.5 -translate-y-1/2 animate-pulse rounded bg-[var(--accent)]" />

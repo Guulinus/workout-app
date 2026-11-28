@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useNav } from '@/app/nav'
 import type { Food, Meal } from '@/lib/types'
 import { Button, Section } from '@/ui'
-import { fetchPrices, findAlternatives, getPosition, type Alternative, type Price } from './alternatives'
+import { HOME, fetchPrices, findAlternatives, getPosition, type Alternative, type Price } from './alternatives'
 import { healthReport } from './health'
 
 // cache per product so going back and forth does not hit the APIs again
@@ -24,7 +24,8 @@ export function AlternativesCard({ food, meal, date }: { food: Food; meal: Meal;
   const [alts, setAlts] = useState<Alternative[] | null>(cache.get(key) ?? null)
   const [prices, setPrices] = useState<Record<string, Price>>({})
   const [locating, setLocating] = useState(false)
-  const [near, setNear] = useState(false)
+  const [where, setWhere] = useState<'home' | 'here'>('home')
+  const [locError, setLocError] = useState(false)
   const [error, setError] = useState(false)
   const own = healthReport(food).score
 
@@ -35,7 +36,8 @@ export function AlternativesCard({ food, meal, date }: { food: Food; meal: Meal;
         const list = cache.get(key) ?? (await findAlternatives(food, ctrl.signal))
         cache.set(key, list)
         setAlts(list)
-        setPrices(await fetchPrices(list.map((a) => a.food.barcode!).filter(Boolean), undefined, ctrl.signal))
+        // by default sorted by distance to Mörschwil
+        setPrices(await fetchPrices(list.map((a) => a.food.barcode!).filter(Boolean), HOME, ctrl.signal))
       } catch (e) {
         if ((e as Error).name !== 'AbortError') setError(true)
       }
@@ -44,14 +46,21 @@ export function AlternativesCard({ food, meal, date }: { food: Food; meal: Meal;
     return () => ctrl.abort()
   }, [food, key])
 
-  const locate = async () => {
+  const switchPlace = async () => {
     if (!alts) return
+    const codes = alts.map((a) => a.food.barcode!).filter(Boolean)
+    if (where === 'here') {
+      setPrices(await fetchPrices(codes, HOME))
+      setWhere('home')
+      return
+    }
     setLocating(true)
+    setLocError(false)
     const here = await getPosition()
     if (here) {
-      setPrices(await fetchPrices(alts.map((a) => a.food.barcode!).filter(Boolean), here))
-      setNear(true)
-    }
+      setPrices(await fetchPrices(codes, here))
+      setWhere('here')
+    } else setLocError(true)
     setLocating(false)
   }
 
@@ -59,7 +68,7 @@ export function AlternativesCard({ food, meal, date }: { food: Food; meal: Meal;
   return (
     <Section
       title={<span className="flex items-center gap-1.5"><Leaf size={14} /> Gesündere Alternativen</span>}
-      footer="Ähnliche Produkte aus der Schweiz mit besserem Score. Preise sind von Nutzern gemeldet (Open Prices) und können abweichen."
+      footer={`Ähnliche Produkte aus der Schweiz mit besserem Score. Preise sind von Nutzern gemeldet (Open Prices), nächster Laden ${where === 'home' ? `ab ${HOME.name}` : 'ab deinem Standort'}.`}
     >
       {!alts ? (
         <p className="flex items-center gap-2 px-4 py-4 text-[15px] text-[color:var(--ink-2)]"><Loader2 size={16} className="animate-spin" /> Suche Alternativen …</p>
@@ -84,11 +93,12 @@ export function AlternativesCard({ food, meal, date }: { food: Food; meal: Meal;
               </button>
             )
           })}
-          {!near && (
-            <div className="border-t border-[color:var(--line)] p-3">
-              <Button size="sm" variant="tinted" icon={locating ? Loader2 : MapPin} disabled={locating} onClick={locate} className="w-full">Preise in meiner Nähe</Button>
-            </div>
-          )}
+          <div className="border-t border-[color:var(--line)] p-3">
+            <Button size="sm" variant="tinted" icon={locating ? Loader2 : MapPin} disabled={locating} onClick={switchPlace} className="w-full">
+              {where === 'home' ? 'Aktuellen Standort verwenden' : `Zurück zu ${HOME.name}`}
+            </Button>
+            {locError && <p className="mt-2 text-center text-[13px] text-[color:var(--ink-2)]">Standort nicht verfügbar. Erlaube ihn in den iPhone-Einstellungen für Safari.</p>}
+          </div>
         </>
       )}
     </Section>

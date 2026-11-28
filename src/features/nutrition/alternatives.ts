@@ -79,6 +79,9 @@ interface RawPrice {
   location?: { osm_name?: string; osm_address_city?: string; osm_lat?: number; osm_lon?: number }
 }
 
+/** Default place for "nearby" prices (can be switched to the live location in the app). */
+export const HOME = { name: 'Mörschwil', lat: 47.4706, lon: 9.4219 }
+
 export function distanceKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
   const R = 6371
   const dLat = ((b.lat - a.lat) * Math.PI) / 180

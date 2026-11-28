@@ -141,7 +141,12 @@ export function NutritionScreen() {
     for (const e of entries ?? []) m[e.meal].push(e)
     return m
   }, [entries])
-  const add = (mode: 'search' | 'barcode' | 'photo' | 'quick', meal: Meal = date === todayKey() ? mealForTime() : 'snack') => push({ name: 'addFood', meal, date, mode })
+  const add = (mode: 'search' | 'barcode' | 'photo' | 'quick', meal: Meal = date === todayKey() ? mealForTime() : 'snack') => {
+    // the scanner opens immediately in full screen; the result page follows after the scan
+    if (mode === 'barcode') setScan(true)
+    else push({ name: 'addFood', meal, date, mode })
+  }
+  const [scan, setScan] = useState(false)
 
   return (
     <Screen title="Ernährung" right={<button aria-label="Ziele" onClick={() => push({ name: 'nutritionGoals' })} className="press p-2 text-[color:var(--accent)]"><Target size={22} /></button>}>
@@ -190,6 +195,15 @@ export function NutritionScreen() {
       </Section>
 
       <EntrySheet entry={edit} onClose={() => setEdit(null)} />
+      {scan && (
+        <BarcodeScanner
+          onClose={() => setScan(false)}
+          onCode={(c) => {
+            setScan(false)
+            push({ name: 'addFood', meal: date === todayKey() ? mealForTime() : 'snack', date, mode: 'barcode', code: c })
+          }}
+        />
+      )}
     </Screen>
   )
 }
@@ -334,8 +348,8 @@ function SearchTab({ onPick }: { onPick: (f: Food) => void }) {
   )
 }
 
-function BarcodeTab({ onPick, onCustom }: { onPick: (f: Food) => void; onCustom: (barcode: string) => void }) {
-  const [scanning, setScanning] = useState(true)
+function BarcodeTab({ onPick, onCustom, initialCode }: { onPick: (f: Food) => void; onCustom: (barcode: string) => void; initialCode?: string }) {
+  const [scanning, setScanning] = useState(!initialCode)
   const [state, setState] = useState<{ code: string; status: 'loading' | 'notfound' | 'error'; msg?: string } | null>(null)
   const handle = useCallback(
     async (code: string) => {
@@ -353,6 +367,13 @@ function BarcodeTab({ onPick, onCustom }: { onPick: (f: Food) => void; onCustom:
     },
     [onPick],
   )
+  const started = useRef(false)
+  useEffect(() => {
+    if (initialCode && !started.current) {
+      started.current = true
+      void handle(initialCode)
+    }
+  }, [initialCode, handle])
   return (
     <>
       {scanning && <BarcodeScanner onCode={handle} onClose={() => setScanning(false)} />}
@@ -555,7 +576,7 @@ function CustomFoodSheet({ open, barcode, onClose, onSaved }: { open: boolean; b
   )
 }
 
-export function AddFoodScreen({ meal, date, mode = 'search' }: { meal: Meal; date: string; mode?: 'search' | 'barcode' | 'photo' | 'quick' }) {
+export function AddFoodScreen({ meal, date, mode = 'search', code }: { meal: Meal; date: string; mode?: 'search' | 'barcode' | 'photo' | 'quick'; code?: string }) {
   const push = useNav((s) => s.push)
   const popToRoot = useNav((s) => s.popToRoot)
   const [tab, setTab] = useState(mode)
@@ -568,7 +589,7 @@ export function AddFoodScreen({ meal, date, mode = 'search' }: { meal: Meal; dat
         <Segmented value={tab} onChange={setTab} options={[{ value: 'search', label: 'Suchen' }, { value: 'barcode', label: 'Barcode' }, { value: 'photo', label: 'Foto' }, { value: 'quick', label: 'Schnell' }]} />
       </div>
       {tab === 'search' && <SearchTab onPick={pick} />}
-      {tab === 'barcode' && <BarcodeTab onPick={pick} onCustom={(barcode) => setCustom({ barcode })} />}
+      {tab === 'barcode' && <BarcodeTab onPick={pick} onCustom={(barcode) => setCustom({ barcode })} initialCode={code} />}
       {tab === 'photo' && (
         <PhotoTab
           onPick={pick}

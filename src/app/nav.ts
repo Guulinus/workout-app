@@ -18,7 +18,7 @@ export type Route =
   | { name: 'data' }
   | { name: 'tools' }
   | { name: 'display' }
-  | { name: 'addFood'; meal: Meal; date: string; mode?: 'search' | 'barcode' | 'photo' | 'quick' }
+  | { name: 'addFood'; meal: Meal; date: string; mode?: 'search' | 'barcode' | 'photo' | 'quick'; code?: string }
   | { name: 'food'; food: Food; meal: Meal; date: string; entryId?: string; grams?: number }
   | { name: 'nutritionGoals' }
   | { name: 'mealPlan' }
