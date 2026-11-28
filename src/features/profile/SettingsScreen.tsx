@@ -99,7 +99,7 @@ export function SettingsScreen() {
       <Section>
         <Row icon={Target} iconColor="var(--color-sage)" title="Ernährungsziele und Foto-KI" chevron onClick={() => push({ name: 'nutritionGoals' })} />
         <Row icon={Database} iconColor="var(--color-sky)" title="Daten und Backup" chevron onClick={() => push({ name: 'data' })} />
-        <Row icon={Info} iconColor="var(--ink-3)" title="Über die App" value="0.6" chevron onClick={() => push({ name: 'display' })} />
+        <Row icon={Info} iconColor="var(--ink-3)" title="Version" subtitle={`Stand ${new Date(__BUILD__).toLocaleString('de-CH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`} value="0.7" chevron onClick={() => push({ name: 'display' })} />
       </Section>
     </Screen>
   )

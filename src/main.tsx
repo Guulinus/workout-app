@@ -5,9 +5,27 @@ import { App } from './app/App'
 import { applySafeAreaFallback } from './app/hooks'
 import './index.css'
 
-// A new version is downloaded in the background and becomes active the next time
-// the app is opened. No reload while you use it (that showed up as a short "reset").
-registerSW({ immediate: true, onNeedRefresh() {} })
+// Updates: the new service worker installs and takes over in the background.
+// We never reload while you look at the app (that was the visible "reset");
+// instead the page reloads invisibly the moment you leave it, so the next time
+// you open the app the new version is there. Checks for updates on every return.
+let updated = false
+navigator.serviceWorker?.addEventListener('controllerchange', () => {
+  updated = true
+  if (document.visibilityState === 'hidden') location.reload()
+})
+registerSW({
+  immediate: true,
+  onRegisteredSW(_url, reg) {
+    if (!reg) return
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void reg.update().catch(() => undefined)
+    })
+  },
+})
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && updated) location.reload()
+})
 applySafeAreaFallback()
 
 createRoot(document.getElementById('root')!).render(

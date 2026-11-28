@@ -9,6 +9,7 @@ const base = process.env.BASE_PATH ?? '/'
 
 export default defineConfig({
   base,
+  define: { __BUILD__: JSON.stringify(new Date().toISOString()) },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   plugins: [
     react(),
@@ -35,6 +36,9 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // a new version takes over right away; the page reloads only while hidden (see main.tsx)
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,json}'],
         globIgnores: ['exercises/**', 'mediapipe/**', 'models/**', 'ort/**', 'zxing/**'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
