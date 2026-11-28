@@ -22,7 +22,8 @@
   --safe-top-min: 0px;
   --adj-top: 0px;
   --adj-bottom: 0px;
-  --safe-top: calc(max(var(--safe-top-raw), var(--safe-top-min)) + var(--adj-top));
+  --safe-top-extra: 0px;
+  --safe-top: calc(max(var(--safe-top-raw), var(--safe-top-min)) + var(--safe-top-extra) + var(--adj-top));
   --safe-bottom: var(--safe-bottom-raw);
   --accent: #ff6a3d;
   --bg: #f2f3f5;

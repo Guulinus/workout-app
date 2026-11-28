@@ -79,19 +79,31 @@ export function useNow(intervalMs = 1000) {
 }
 
 /**
- * Some iOS versions report a safe-area-inset-top of 0 for home-screen apps,
- * which puts buttons under the clock. Measure it once and set a sensible minimum.
+ * iOS home-screen apps differ between versions:
+ * - some report a top inset of 0, which puts buttons under the clock
+ * - iOS 26 blurs a band below the status bar, so buttons need extra room
+ * - some already end the viewport above the home indicator and still report
+ *   a bottom inset, which made the tab bar float too high (inset counted twice)
+ * Measure once at start and correct the CSS variables.
  */
 export function applySafeAreaFallback() {
-  const probe = document.createElement('div')
-  probe.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none'
-  document.body.appendChild(probe)
-  const top = probe.getBoundingClientRect().height
-  probe.remove()
+  const probe = (prop: 'top' | 'bottom') => {
+    const el = document.createElement('div')
+    el.style.cssText = `position:fixed;left:0;${prop}:0;height:env(safe-area-inset-${prop},0px);visibility:hidden;pointer-events:none`
+    document.body.appendChild(el)
+    const h = el.getBoundingClientRect().height
+    el.remove()
+    return h
+  }
   const ios = /iPhone|iPod/.test(navigator.userAgent)
   const standalone = (navigator as Navigator & { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches
-  if (ios && standalone && top < 20) {
-    // Dynamic Island phones (≥ 852 pt tall) have a taller status bar than notch phones
-    document.documentElement.style.setProperty('--safe-top-min', screen.height >= 852 ? '59px' : '47px')
-  }
+  if (!ios || !standalone) return
+  const root = document.documentElement.style
+  const top = probe('top')
+  if (top < 20) root.setProperty('--safe-top-min', screen.height >= 852 ? '59px' : '47px')
+  // room for the iOS 26 status bar blur
+  root.setProperty('--safe-top-extra', '14px')
+  // viewport already stops above the home indicator → do not add the inset again
+  const short = screen.height - window.innerHeight
+  if (short >= 20 && probe('bottom') > 0) root.setProperty('--safe-bottom', '0px')
 }
