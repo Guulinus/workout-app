@@ -65,7 +65,8 @@ export function useApplyTheme(settings: Settings) {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
     document.documentElement.style.setProperty('--accent', settings.accent)
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#000000' : '#f2f3f5')
+    // the app theme can differ from the system theme: set every theme-color tag
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', dark ? '#000000' : '#f2f3f5'))
   }, [dark, settings.accent])
 }
 

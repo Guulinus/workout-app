@@ -60,6 +60,11 @@ body,
   height: 100%;
 }
 
+/* iOS 26 colours the status bar from the page background, so html needs it too */
+html {
+  background: var(--bg);
+}
+
 body {
   margin: 0;
   background: var(--bg);
