@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { Food, Meal } from '@/lib/types'
 
 export type Tab = 'today' | 'training' | 'nutrition' | 'progress' | 'profile'
 
@@ -17,6 +18,9 @@ export type Route =
   | { name: 'data' }
   | { name: 'tools' }
   | { name: 'display' }
+  | { name: 'addFood'; meal: Meal; date: string; mode?: 'search' | 'barcode' | 'photo' | 'quick' }
+  | { name: 'food'; food: Food; meal: Meal; date: string; entryId?: string; grams?: number }
+  | { name: 'nutritionGoals' }
 
 /** A screen in a tab's stack. `k` is a stable key for animations. */
 export interface Entry {
@@ -36,6 +40,7 @@ interface NavState {
   setTab: (t: Tab) => void
   push: (r: Route) => void
   pop: () => void
+  popToRoot: () => void
   /** Workout player is a full-screen layer over everything */
   workout: { dayId?: string; free?: boolean } | null
   openWorkout: (w: { dayId?: string; free?: boolean }) => void
@@ -59,6 +64,7 @@ export const useNav = create<NavState>((set) => ({
       if (st.length <= 1) return s
       return { stacks: { ...s.stacks, [s.tab]: st.slice(0, -1) } }
     }),
+  popToRoot: () => set((s) => ({ stacks: { ...s.stacks, [s.tab]: s.stacks[s.tab].slice(0, 1) } })),
   workout: null,
   openWorkout: (w) => set({ workout: w }),
   closeWorkout: () => set({ workout: null }),

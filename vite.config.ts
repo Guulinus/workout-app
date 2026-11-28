@@ -35,14 +35,14 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,json}'],
-        globIgnores: ['exercises/**', 'mediapipe/**', 'models/**'],
+        globIgnores: ['exercises/**', 'mediapipe/**', 'models/**', 'ort/**', 'zxing/**'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         runtimeCaching: [
           {
-            // Camera AI (WASM runtime + models, ~20 MB): loaded on first camera use, then offline
-            urlPattern: ({ url }) => url.pathname.includes('/mediapipe/') || url.pathname.includes('/models/'),
+            // On-device AI (WASM runtimes + models): loaded on first use, then offline
+            urlPattern: ({ url }) => /\/(mediapipe|models|zxing)\//.test(url.pathname) || /\.(wasm|mjs)$/.test(url.pathname),
             handler: 'CacheFirst',
-            options: { cacheName: 'camera-ai', expiration: { maxEntries: 10 } },
+            options: { cacheName: 'device-ai', expiration: { maxEntries: 20 } },
           },
           {
             // Exercise photos: cached the first time you look at them

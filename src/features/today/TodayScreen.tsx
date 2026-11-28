@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Play, RotateCcw, Timer } from 'lucide-react'
-import { useActivePlan, useCatalog, useProfile, useSettings } from '@/app/hooks'
+import { useActivePlan, useCatalog, useProfile } from '@/app/hooks'
 import { useNav } from '@/app/nav'
 import { db } from '@/db/db'
 import { todayKey } from '@/lib/id'
@@ -8,6 +8,7 @@ import { isDeloadWeek } from '@/features/plan/generator'
 import { readinessScore } from '@/features/plan/progression'
 import { useWorkout } from '@/features/workout/workoutStore'
 import { Button, Rings, Screen, Section, cx } from '@/ui'
+import { useDayTotals, useTargets } from '@/features/nutrition/NutritionScreens'
 
 export function startOfWeek(d = new Date()): Date {
   const x = new Date(d)
@@ -67,13 +68,14 @@ function ReadinessCard() {
 export function TodayScreen() {
   const profile = useProfile()
   const plan = useActivePlan()
-  const settings = useSettings()
   const catalog = useCatalog()
   const openWorkout = useNav((s) => s.openWorkout)
   const running = useWorkout((s) => s.session)
   const weekStart = startOfWeek().getTime()
   const sessions = useLiveQuery(() => db.sessions.where('startedAt').aboveOrEqual(weekStart - 7 * 86400000 * 12).toArray(), [weekStart])
   const r = useLiveQuery(() => db.readiness.get(todayKey()), [])
+  const food = useDayTotals(todayKey()).totals
+  const targets = useTargets()
 
   const thisWeek = (sessions ?? []).filter((s) => s.startedAt >= weekStart && s.endedAt)
   const goalDays = profile?.daysPerWeek ?? 3
@@ -104,7 +106,7 @@ export function TodayScreen() {
           <Rings
             rings={[
               { value: thisWeek.length / goalDays, color: 'var(--color-ember)', label: 'Training' },
-              { value: 0, color: 'var(--color-sage)', label: 'Ernährung' },
+              { value: food.kcal / Math.max(1, targets.kcal), color: 'var(--color-sage)', label: 'Ernährung' },
               { value: readiness ? readiness / 5 : 0, color: 'var(--color-sky)', label: 'Erholung' },
             ]}
           />
@@ -118,7 +120,7 @@ export function TodayScreen() {
             <div>
               <div className="text-[13px] font-medium text-[color:var(--color-sage)]">Ernährung</div>
               <div className="num text-[22px] font-bold leading-none">
-                0<span className="text-[15px] font-semibold text-[color:var(--ink-3)]">/{settings.kcalTarget ?? '–'} kcal</span>
+                {food.kcal}<span className="text-[15px] font-semibold text-[color:var(--ink-3)]">/{targets.kcal} kcal</span>
               </div>
             </div>
             <div>

@@ -218,3 +218,61 @@ export interface Readiness {
   energy: number // 1..5
   soreness: number // 1..5 (5 = no soreness)
 }
+
+// ---------- Nutrition ----------
+/** Nutrients per 100 g (or 100 ml) */
+export interface Nutrients {
+  kcal: number
+  protein: number
+  carbs: number
+  fat: number
+  sugar?: number
+  fiber?: number
+  salt?: number
+  satFat?: number
+}
+
+export type FoodSource = 'off' | 'basic' | 'dish' | 'custom' | 'quick'
+
+export interface Food {
+  id: string
+  name: string
+  brand?: string
+  barcode?: string
+  per100: Nutrients
+  /** typical portion in g/ml */
+  servingG?: number
+  servingLabel?: string
+  unit?: 'g' | 'ml'
+  source: FoodSource
+  image?: string
+  nutriScore?: string
+  nova?: number
+  additives?: string[]
+  allergens?: string[]
+  ingredients?: string
+  levels?: Partial<Record<'fat' | 'saturated-fat' | 'sugars' | 'salt', 'low' | 'moderate' | 'high'>>
+  favorite?: 0 | 1
+  lastUsed?: number
+}
+
+export type Meal = 'breakfast' | 'lunch' | 'dinner' | 'snack'
+
+export interface FoodEntry {
+  id: string
+  date: string
+  meal: Meal
+  foodId: string
+  name: string
+  grams: number
+  kcal: number
+  protein: number
+  carbs: number
+  fat: number
+  createdAt: number
+}
+
+export interface WaterDay {
+  date: string
+  ml: number
+}

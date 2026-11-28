@@ -1,0 +1,689 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { motion } from 'motion/react'
+import { AlertTriangle, Barcode, CalendarRange, Camera, ChevronLeft, ChevronRight, Droplet, Heart, ImagePlus, Loader2, Minus, Plus, Search, ShoppingCart, Sparkles, Target, Trash2, X, Zap } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useProfile, useSettings } from '@/app/hooks'
+import { useNav } from '@/app/nav'
+import { db, saveSettings } from '@/db/db'
+import { BASIC_FOODS } from '@/data/foods'
+import { DISHES } from '@/data/dishes'
+import { todayKey, uid } from '@/lib/id'
+import { macroTargets } from '@/lib/tdee'
+import type { Food, FoodEntry, Meal } from '@/lib/types'
+import { Button, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, cx } from '@/ui'
+import { BarcodeScanner } from './BarcodeScanner'
+import { fileToBitmap, preloadFoodModel, recognizeFood, type Guess } from './foodAi'
+import { healthReport } from './health'
+import { MEALS, fmt, forAmount, kcalFromMacros, makeEntry, mealForTime, sumEntries } from './nutrients'
+import { OffError, fetchByBarcode, searchProducts } from './off'
+
+const MACROS = [
+  { key: 'protein', label: 'Protein', color: 'var(--color-ember)' },
+  { key: 'carbs', label: 'Kohlenhydrate', color: 'var(--color-sky)' },
+  { key: 'fat', label: 'Fett', color: 'var(--color-sun)' },
+] as const
+
+function shiftDate(date: string, days: number): string {
+  const d = new Date(`${date}T12:00:00`)
+  d.setDate(d.getDate() + days)
+  return todayKey(d)
+}
+
+function dateLabel(date: string): string {
+  const today = todayKey()
+  if (date === today) return 'Heute'
+  if (date === shiftDate(today, -1)) return 'Gestern'
+  if (date === shiftDate(today, 1)) return 'Morgen'
+  return new Date(`${date}T12:00:00`).toLocaleDateString('de-CH', { weekday: 'short', day: 'numeric', month: 'short' })
+}
+
+export function useTargets() {
+  const s = useSettings()
+  const profile = useProfile()
+  const fallback = profile ? macroTargets(profile) : { kcal: 2200, protein: 120, carbs: 250, fat: 70 }
+  return {
+    kcal: s.kcalTarget ?? fallback.kcal,
+    protein: s.proteinTarget ?? fallback.protein,
+    carbs: s.carbsTarget ?? fallback.carbs,
+    fat: s.fatTarget ?? fallback.fat,
+    water: s.waterGoalMl,
+  }
+}
+
+export function useDayTotals(date: string) {
+  const entries = useLiveQuery(() => db.foodLog.where('date').equals(date).toArray(), [date])
+  return { entries, totals: sumEntries(entries ?? []) }
+}
+
+/** Save a food locally (so it shows up under "Zuletzt") and keep its favourite flag. */
+async function rememberFood(food: Food) {
+  const existing = await db.foods.get(food.id)
+  await db.foods.put({ ...food, favorite: existing?.favorite ?? food.favorite ?? 0, lastUsed: Date.now() })
+}
+
+// ---------------------------------------------------------------------------
+// Ring with the calories left
+// ---------------------------------------------------------------------------
+function KcalRing({ eaten, target }: { eaten: number; target: number }) {
+  const size = 148
+  const stroke = 14
+  const r = size / 2 - stroke / 2
+  const c = 2 * Math.PI * r
+  const v = Math.min(1, eaten / Math.max(1, target))
+  const over = eaten > target
+  const left = Math.abs(target - eaten)
+  return (
+    <div className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="absolute inset-0 -rotate-90" aria-hidden>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--color-sage)" strokeOpacity={0.18} strokeWidth={stroke} />
+        <motion.circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={over ? 'var(--color-danger)' : 'var(--color-sage)'} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={c} initial={{ strokeDashoffset: c }} animate={{ strokeDashoffset: c * (1 - v) }} transition={{ duration: 0.9, ease: [0.2, 0.8, 0.2, 1] }} />
+      </svg>
+      <div className="text-center">
+        <div className="num text-[34px] font-bold leading-none">{fmt(left)}</div>
+        <div className="mt-1 text-[13px] font-medium text-[color:var(--ink-2)]">{over ? 'kcal zu viel' : 'kcal übrig'}</div>
+      </div>
+    </div>
+  )
+}
+
+function MacroBar({ label, value, target, color }: { label: string; value: number; target: number; color: string }) {
+  return (
+    <div>
+      <div className="flex items-baseline justify-between text-[13px]">
+        <span className="font-medium" style={{ color }}>{label}</span>
+        <span className="num text-[color:var(--ink-2)]"><span className="font-semibold text-[color:var(--ink)]">{fmt(value)}</span>/{target} g</span>
+      </div>
+      <div className="mt-1 h-2 overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${color} 18%, transparent)` }}>
+        <motion.div className="h-full rounded-full" style={{ background: color }} initial={{ width: 0 }} animate={{ width: `${Math.min(100, (value / Math.max(1, target)) * 100)}%` }} transition={{ duration: 0.7 }} />
+      </div>
+    </div>
+  )
+}
+
+function WaterCard({ date }: { date: string }) {
+  const goal = useSettings().waterGoalMl
+  const day = useLiveQuery(() => db.water.get(date), [date])
+  const ml = day?.ml ?? 0
+  const glasses = Math.ceil(goal / 250)
+  const set = (v: number) => db.water.put({ date, ml: Math.max(0, v) })
+  return (
+    <Section title="Wasser" footer={`Ein Glas = 250 ml. Ziel ${fmt(goal / 1000, 1)} l pro Tag.`}>
+      <div className="flex items-center gap-3 px-4 pt-3">
+        <div className="num text-[26px] font-bold">{fmt(ml / 1000, 2)} <span className="text-[15px] font-semibold text-[color:var(--ink-2)]">/ {fmt(goal / 1000, 1)} l</span></div>
+        <div className="flex-1" />
+        <button aria-label="Ein Glas weniger" onClick={() => set(ml - 250)} className="press grid h-9 w-9 place-items-center rounded-full bg-[var(--fill)]"><Minus size={18} /></button>
+        <button aria-label="Ein Glas mehr" onClick={() => set(ml + 250)} className="press grid h-9 w-9 place-items-center rounded-full bg-[var(--color-sky)] text-white"><Plus size={18} /></button>
+      </div>
+      <div className="flex flex-wrap gap-1.5 px-4 pb-4 pt-3">
+        {Array.from({ length: glasses }, (_, i) => (
+          <button key={i} aria-label={`${i + 1} Gläser`} onClick={() => set((i + 1) * 250 === ml ? i * 250 : (i + 1) * 250)} className="press">
+            <Droplet size={26} className={cx('transition-colors', i * 250 < ml ? 'fill-[var(--color-sky)] text-[color:var(--color-sky)]' : 'text-[color:var(--ink-3)]')} />
+          </button>
+        ))}
+      </div>
+    </Section>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Main nutrition screen (diary)
+// ---------------------------------------------------------------------------
+export function NutritionScreen() {
+  const push = useNav((s) => s.push)
+  const [date, setDate] = useState(todayKey())
+  const { entries, totals } = useDayTotals(date)
+  const t = useTargets()
+  const [edit, setEdit] = useState<FoodEntry | null>(null)
+  const byMeal = useMemo(() => {
+    const m: Record<Meal, FoodEntry[]> = { breakfast: [], lunch: [], dinner: [], snack: [] }
+    for (const e of entries ?? []) m[e.meal].push(e)
+    return m
+  }, [entries])
+  const add = (mode: 'search' | 'barcode' | 'photo' | 'quick', meal: Meal = date === todayKey() ? mealForTime() : 'snack') => push({ name: 'addFood', meal, date, mode })
+
+  return (
+    <Screen title="Ernährung" right={<button aria-label="Ziele" onClick={() => push({ name: 'nutritionGoals' })} className="press p-2 text-[color:var(--accent)]"><Target size={22} /></button>}>
+      <div className="mx-4 flex items-center justify-between">
+        <button aria-label="Vorheriger Tag" onClick={() => setDate(shiftDate(date, -1))} className="press grid h-9 w-9 place-items-center rounded-full bg-[var(--fill)]"><ChevronLeft size={20} /></button>
+        <button onClick={() => setDate(todayKey())} className="text-[17px] font-semibold">{dateLabel(date)}</button>
+        <button aria-label="Nächster Tag" onClick={() => setDate(shiftDate(date, 1))} className="press grid h-9 w-9 place-items-center rounded-full bg-[var(--fill)]"><ChevronRight size={20} /></button>
+      </div>
+
+      <section className="mx-4 mt-4 flex items-center gap-5 rounded-[22px] bg-[var(--surface)] p-5 shadow-[var(--shadow-soft)]">
+        <KcalRing eaten={totals.kcal} target={t.kcal} />
+        <div className="min-w-0 flex-1 space-y-3">
+          <div className="num text-[13px] text-[color:var(--ink-2)]"><span className="text-[17px] font-semibold text-[color:var(--ink)]">{fmt(totals.kcal)}</span> von {fmt(t.kcal)} kcal</div>
+          {MACROS.map((m) => <MacroBar key={m.key} label={m.label} value={totals[m.key]} target={t[m.key]} color={m.color} />)}
+        </div>
+      </section>
+
+      <div className="mx-4 mt-4 grid grid-cols-3 gap-2.5">
+        {([['barcode', Barcode, 'Barcode', 'var(--color-sage)'], ['photo', Camera, 'Foto', 'var(--color-sky)'], ['search', Search, 'Suchen', 'var(--color-ember)']] as const).map(([mode, Icon, label, color]) => (
+          <button key={mode} onClick={() => add(mode)} className="press flex flex-col items-center gap-2 rounded-[18px] bg-[var(--surface)] py-4 shadow-[var(--shadow-soft)]">
+            <span className="grid h-11 w-11 place-items-center rounded-full" style={{ background: `color-mix(in srgb, ${color} 16%, transparent)`, color }}><Icon size={22} /></span>
+            <span className="text-[15px] font-semibold">{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {MEALS.map((m) => {
+        const list = byMeal[m.id]
+        const sum = sumEntries(list)
+        return (
+          <Section key={m.id} title={<span className="flex justify-between"><span>{m.label}</span>{list.length > 0 && <span className="num">{fmt(sum.kcal)} kcal</span>}</span>}>
+            {list.map((e) => (
+              <Row key={e.id} title={e.name} subtitle={`${fmt(e.grams)} g, ${fmt(e.protein)} g Protein`} value={<span className="num">{fmt(e.kcal)}</span>} onClick={() => setEdit(e)} />
+            ))}
+            <Row icon={Plus} iconColor="var(--color-sage)" title={<span className="text-[color:var(--accent)]">Hinzufügen</span>} onClick={() => add('search', m.id)} />
+          </Section>
+        )
+      })}
+
+      <WaterCard date={date} />
+
+      <Section title="Planen">
+        <Row icon={CalendarRange} iconColor="var(--color-plum)" title="Essensplan und Rezepte" right={<span className="shrink-0 rounded-full bg-[var(--fill)] px-2.5 py-1 text-[12px] font-semibold text-[color:var(--ink-2)]">Bald</span>} />
+        <Row icon={ShoppingCart} iconColor="var(--color-sun)" title="Einkaufsliste" right={<span className="shrink-0 rounded-full bg-[var(--fill)] px-2.5 py-1 text-[12px] font-semibold text-[color:var(--ink-2)]">Bald</span>} />
+      </Section>
+
+      <EntrySheet entry={edit} onClose={() => setEdit(null)} />
+    </Screen>
+  )
+}
+
+function EntrySheet({ entry, onClose }: { entry: FoodEntry | null; onClose: () => void }) {
+  const [grams, setGrams] = useState(0)
+  const [meal, setMeal] = useState<Meal>('snack')
+  const [food, setFood] = useState<Food | null>(null)
+  useEffect(() => {
+    if (!entry) return
+    setGrams(entry.grams)
+    setMeal(entry.meal)
+    void db.foods.get(entry.foodId).then((f) => setFood(f ?? null))
+  }, [entry])
+  if (!entry) return <Sheet open={false} onClose={onClose}>{null}</Sheet>
+  // entries keep their own values; rescale proportionally
+  const per100 = food?.per100 ?? { kcal: (entry.kcal / entry.grams) * 100, protein: (entry.protein / entry.grams) * 100, carbs: (entry.carbs / entry.grams) * 100, fat: (entry.fat / entry.grams) * 100 }
+  const n = forAmount(per100, grams)
+  const save = async () => {
+    await db.foodLog.put({ ...entry, grams, meal, kcal: n.kcal, protein: n.protein, carbs: n.carbs, fat: n.fat })
+    onClose()
+  }
+  return (
+    <Sheet open={!!entry} onClose={onClose} title={entry.name}>
+      <div className="mx-4 mt-2">
+        <Segmented value={meal} onChange={setMeal} options={MEALS.map((m) => ({ value: m.id, label: m.label.replace('Mittagessen', 'Mittag').replace('Abendessen', 'Abend') }))} />
+      </div>
+      <Section>
+        <div className="flex items-center justify-between px-4 py-3"><span>Menge</span><Stepper value={grams} step={grams >= 100 ? 10 : 5} min={1} max={5000} format={(v) => `${v} g`} onChange={setGrams} /></div>
+        <Row title="Kalorien" value={<span className="num">{fmt(n.kcal)} kcal</span>} />
+        <Row title="Protein, Kohlenhydrate, Fett" value={<span className="num">{fmt(n.protein)} / {fmt(n.carbs)} / {fmt(n.fat)} g</span>} />
+      </Section>
+      <div className="mx-4 mt-5 space-y-2">
+        <Button className="w-full" onClick={save}>Speichern</Button>
+        <Button variant="danger" className="w-full" icon={Trash2} onClick={async () => { await db.foodLog.delete(entry.id); onClose() }}>Eintrag löschen</Button>
+      </div>
+    </Sheet>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Add food: search / barcode / photo / quick add
+// ---------------------------------------------------------------------------
+const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+
+function FoodRow({ food, onClick, right }: { food: Food; onClick: () => void; right?: ReactNode }) {
+  const serving = food.servingG ? forAmount(food.per100, food.servingG) : null
+  return (
+    <button onClick={onClick} className="group flex w-full items-center gap-3 pl-4 text-left active:bg-[var(--fill)]">
+      {food.image ? (
+        <img src={food.image} alt="" loading="lazy" className="h-11 w-11 shrink-0 rounded-[10px] bg-white object-contain" />
+      ) : (
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[10px] bg-[color-mix(in_srgb,var(--color-sage)_14%,transparent)] text-[18px] font-bold text-[color:var(--color-sage)]">{food.name.slice(0, 1)}</span>
+      )}
+      <div className="flex min-h-[62px] min-w-0 flex-1 items-center gap-2 border-b border-[color:var(--line)] py-2 pr-4 group-last:border-b-0">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[16px] font-medium">{food.name}</div>
+          <div className="truncate text-[13px] text-[color:var(--ink-2)]">
+            {food.brand ? `${food.brand}, ` : ''}
+            {serving ? `${food.servingLabel ?? `${food.servingG} ${food.unit ?? 'g'}`}: ${serving.kcal} kcal` : `${food.per100.kcal} kcal / 100 ${food.unit ?? 'g'}`}
+          </div>
+        </div>
+        {right}
+      </div>
+    </button>
+  )
+}
+
+function SearchTab({ onPick }: { onPick: (f: Food) => void }) {
+  const [q, setQ] = useState('')
+  const [online, setOnline] = useState<Food[] | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const saved = useLiveQuery(() => db.foods.orderBy('lastUsed').reverse().limit(200).toArray(), [])
+  const favorites = (saved ?? []).filter((f) => f.favorite)
+  const recent = (saved ?? []).slice(0, 12)
+
+  const local = useMemo(() => {
+    const nq = norm(q.trim())
+    if (!nq) return []
+    const pool = [...(saved ?? []), ...BASIC_FOODS, ...DISHES]
+    const seen = new Set<string>()
+    return pool.filter((f) => {
+      if (seen.has(f.id)) return false
+      seen.add(f.id)
+      return norm(f.name).includes(nq) || norm(f.brand ?? '').includes(nq)
+    }).slice(0, 25)
+  }, [q, saved])
+
+  // online search: debounced, only from 3 characters (Open Food Facts limits search requests)
+  useEffect(() => {
+    setOnline(null)
+    setError(null)
+    const term = q.trim()
+    if (term.length < 3) return
+    const ctrl = new AbortController()
+    const t = setTimeout(() => {
+      setLoading(true)
+      searchProducts(term, ctrl.signal)
+        .then(setOnline)
+        .catch((e) => (e as Error).name !== 'AbortError' && setError(e instanceof OffError ? e.message : 'Die Online-Suche ist fehlgeschlagen.'))
+        .finally(() => setLoading(false))
+    }, 800)
+    return () => {
+      clearTimeout(t)
+      ctrl.abort()
+    }
+  }, [q])
+
+  const list = (title: string, foods: Food[]) =>
+    foods.length > 0 && (
+      <Section title={title}>
+        {foods.map((f) => <FoodRow key={f.id} food={f} onClick={() => onPick(f)} />)}
+      </Section>
+    )
+
+  return (
+    <>
+      <div className="mx-4 mt-3 flex h-10 items-center gap-2 rounded-[11px] bg-[var(--fill)] px-3">
+        <Search size={18} className="text-[color:var(--ink-3)]" />
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Lebensmittel oder Marke" inputMode="search" className="min-w-0 flex-1 bg-transparent text-[17px] outline-none placeholder:text-[color:var(--ink-3)]" />
+        {q && <button onClick={() => setQ('')} aria-label="Suche löschen" className="text-[color:var(--ink-3)]"><X size={18} /></button>}
+      </div>
+      {!q ? (
+        <>
+          {list('Favoriten', favorites)}
+          {list('Zuletzt gegessen', recent)}
+          {list('Grundnahrungsmittel', BASIC_FOODS)}
+        </>
+      ) : (
+        <>
+          {list('Gespeichert und Grundnahrungsmittel', local)}
+          <Section title={<span className="flex items-center gap-2">Open Food Facts {loading && <Loader2 size={14} className="animate-spin" />}</span>} footer="Produktdaten von Open Food Facts, einer freien Datenbank. Werte können Fehler enthalten.">
+            {error && <p className="px-4 py-3 text-[15px] text-[color:var(--color-danger)]">{error}</p>}
+            {online?.map((f) => <FoodRow key={f.id} food={f} onClick={() => onPick(f)} />)}
+            {online && online.length === 0 && <p className="px-4 py-3 text-[15px] text-[color:var(--ink-2)]">Nichts gefunden. Probier einen anderen Begriff oder scanne den Barcode.</p>}
+            {!online && !error && <p className="px-4 py-3 text-[15px] text-[color:var(--ink-2)]">{q.trim().length < 3 ? 'Ab 3 Buchstaben wird auch online gesucht.' : 'Suche online …'}</p>}
+          </Section>
+        </>
+      )}
+    </>
+  )
+}
+
+function BarcodeTab({ onPick, onCustom }: { onPick: (f: Food) => void; onCustom: (barcode: string) => void }) {
+  const [scanning, setScanning] = useState(true)
+  const [state, setState] = useState<{ code: string; status: 'loading' | 'notfound' | 'error'; msg?: string } | null>(null)
+  const handle = useCallback(
+    async (code: string) => {
+      setScanning(false)
+      setState({ code, status: 'loading' })
+      const cached = await db.foods.where('barcode').equals(code).first()
+      try {
+        const f = (await fetchByBarcode(code)) ?? cached ?? null
+        if (f) onPick(f)
+        else setState({ code, status: 'notfound' })
+      } catch (e) {
+        if (cached) onPick(cached)
+        else setState({ code, status: 'error', msg: e instanceof OffError ? e.message : 'Abruf fehlgeschlagen.' })
+      }
+    },
+    [onPick],
+  )
+  return (
+    <>
+      {scanning && <BarcodeScanner onCode={handle} onClose={() => setScanning(false)} />}
+      <div className="mx-6 mt-10 text-center">
+        {state?.status === 'loading' ? (
+          <p className="flex items-center justify-center gap-2 text-[17px]"><Loader2 className="animate-spin" size={20} /> Suche {state.code} …</p>
+        ) : state?.status === 'notfound' ? (
+          <>
+            <p className="text-[17px] font-semibold">Produkt nicht gefunden</p>
+            <p className="mt-1 text-[15px] text-[color:var(--ink-2)]">Barcode {state.code} ist noch nicht in Open Food Facts. Leg es mit den Werten von der Verpackung an, dann findet die App es beim nächsten Scan.</p>
+            <Button className="mt-4" onClick={() => onCustom(state.code)}>Lebensmittel anlegen</Button>
+          </>
+        ) : state?.status === 'error' ? (
+          <p className="text-[15px] text-[color:var(--color-danger)]">{state.msg}</p>
+        ) : null}
+        {!scanning && <Button variant="tinted" className="mt-6" icon={Barcode} onClick={() => { setState(null); setScanning(true) }}>Erneut scannen</Button>}
+      </div>
+    </>
+  )
+}
+
+function PhotoTab({ onPick }: { onPick: (f: Food) => void }) {
+  const camRef = useRef<HTMLInputElement>(null)
+  const libRef = useRef<HTMLInputElement>(null)
+  const [preview, setPreview] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [guesses, setGuesses] = useState<Guess[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => preloadFoodModel(), [])
+  useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview])
+
+  const onFile = async (file?: File) => {
+    if (!file) return
+    setPreview(URL.createObjectURL(file))
+    setGuesses(null)
+    setError(null)
+    setBusy(true)
+    try {
+      const bmp = await fileToBitmap(file)
+      setGuesses(await recognizeFood(bmp))
+    } catch {
+      setError('Die Erkennung konnte nicht geladen werden. Beim ersten Mal braucht es Internet (ca. 30 MB), danach geht es offline.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const unsure = guesses && guesses[0].p < 0.35
+  return (
+    <>
+      <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
+      <input ref={libRef} type="file" accept="image/*" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
+      {preview ? (
+        <div className="mx-4 mt-3 overflow-hidden rounded-[20px] bg-black">
+          <img src={preview} alt="Dein Foto" className="max-h-72 w-full object-cover" />
+        </div>
+      ) : (
+        <div className="mx-6 mt-8 text-center">
+          <div className="mx-auto grid h-20 w-20 place-items-center rounded-[24px] bg-[color-mix(in_srgb,var(--color-sky)_16%,transparent)] text-[color:var(--color-sky)]"><Sparkles size={36} /></div>
+          <p className="mt-4 text-[17px] font-semibold">Gericht fotografieren</p>
+          <p className="mt-1 text-[15px] text-[color:var(--ink-2)]">Die Erkennung läuft direkt auf deinem Handy. Sie kennt rund 100 typische Gerichte, die Menge stellst du danach selbst ein.</p>
+        </div>
+      )}
+      <div className="mx-4 mt-4 grid grid-cols-2 gap-2.5">
+        <Button icon={Camera} onClick={() => camRef.current?.click()}>Foto machen</Button>
+        <Button variant="tinted" icon={ImagePlus} onClick={() => libRef.current?.click()}>Aus Fotos</Button>
+      </div>
+      {busy && <p className="mt-5 flex items-center justify-center gap-2 text-[15px] text-[color:var(--ink-2)]"><Loader2 className="animate-spin" size={18} /> Erkenne Gericht …</p>}
+      {error && <p className="mx-6 mt-5 text-center text-[15px] text-[color:var(--color-danger)]">{error}</p>}
+      {guesses && (
+        <Section title={unsure ? 'Nicht sicher, welches passt?' : 'Erkannt'} footer="Schätzung. Prüfe die Menge auf der nächsten Seite. Findest du dein Gericht nicht, nutze die Suche.">
+          {guesses.map((g) => (
+            <FoodRow key={g.food.id} food={g.food} onClick={() => onPick(g.food)} right={<span className="num shrink-0 text-[14px] font-semibold text-[color:var(--ink-2)]">{Math.round(g.p * 100)} %</span>} />
+          ))}
+        </Section>
+      )}
+    </>
+  )
+}
+
+function QuickTab({ onAdd, onCustom }: { onAdd: (f: Food) => void; onCustom: () => void }) {
+  const [name, setName] = useState('')
+  const [v, setV] = useState({ kcal: '', protein: '', carbs: '', fat: '' })
+  const n = (s: string) => Math.max(0, parseFloat(s.replace(',', '.')) || 0)
+  const macroKcal = kcalFromMacros(n(v.protein), n(v.carbs), n(v.fat))
+  const kcal = v.kcal ? n(v.kcal) : macroKcal
+  return (
+    <>
+      <p className="mx-6 mt-3 text-[15px] text-[color:var(--ink-2)]">Für Restaurantessen oder wenn du die Werte schon kennst. Kalorien werden aus den Makros berechnet, wenn du sie leer lässt.</p>
+      <Section>
+        <TextField label="Name" value={name} onChange={setName} placeholder="z.B. Mittagsmenü" />
+        <TextField label="Kalorien" value={v.kcal} onChange={(x) => setV({ ...v, kcal: x })} placeholder={macroKcal ? String(macroKcal) : '0'} inputMode="decimal" suffix="kcal" />
+        <TextField label="Protein" value={v.protein} onChange={(x) => setV({ ...v, protein: x })} placeholder="0" inputMode="decimal" suffix="g" />
+        <TextField label="Kohlenh." value={v.carbs} onChange={(x) => setV({ ...v, carbs: x })} placeholder="0" inputMode="decimal" suffix="g" />
+        <TextField label="Fett" value={v.fat} onChange={(x) => setV({ ...v, fat: x })} placeholder="0" inputMode="decimal" suffix="g" />
+      </Section>
+      <div className="mx-4 mt-4 space-y-2">
+        <Button className="w-full" icon={Zap} disabled={kcal <= 0} onClick={() => onAdd({ id: `quick:${uid()}`, name: name.trim() || 'Schnelleintrag', per100: { kcal, protein: n(v.protein), carbs: n(v.carbs), fat: n(v.fat) }, source: 'quick' })}>
+          Eintragen
+        </Button>
+        <Button className="w-full" variant="plain" onClick={onCustom}>Eigenes Lebensmittel mit Werten pro 100 g anlegen</Button>
+      </div>
+    </>
+  )
+}
+
+function CustomFoodSheet({ open, barcode, onClose, onSaved }: { open: boolean; barcode?: string; onClose: () => void; onSaved: (f: Food) => void }) {
+  const [f, setF] = useState({ name: '', brand: '', kcal: '', protein: '', carbs: '', fat: '', sugar: '', salt: '', serving: '' })
+  const n = (s: string) => Math.max(0, parseFloat(s.replace(',', '.')) || 0)
+  const valid = f.name.trim() && n(f.kcal) > 0
+  return (
+    <Sheet open={open} onClose={onClose} title="Eigenes Lebensmittel">
+      <p className="mx-6 text-center text-[14px] text-[color:var(--ink-2)]">Werte pro 100 g, wie auf der Verpackung.{barcode ? ` Barcode ${barcode}.` : ''}</p>
+      <Section>
+        <TextField label="Name" value={f.name} onChange={(x) => setF({ ...f, name: x })} />
+        <TextField label="Marke" value={f.brand} onChange={(x) => setF({ ...f, brand: x })} placeholder="Optional" />
+        <TextField label="Portion" value={f.serving} onChange={(x) => setF({ ...f, serving: x })} placeholder="Optional" inputMode="decimal" suffix="g" />
+      </Section>
+      <Section title="Pro 100 g">
+        {(['kcal', 'protein', 'carbs', 'fat', 'sugar', 'salt'] as const).map((k) => (
+          <TextField key={k} label={{ kcal: 'Kalorien', protein: 'Protein', carbs: 'Kohlenh.', fat: 'Fett', sugar: 'Zucker', salt: 'Salz' }[k]} value={f[k]} onChange={(x) => setF({ ...f, [k]: x })} inputMode="decimal" suffix={k === 'kcal' ? 'kcal' : 'g'} placeholder="0" />
+        ))}
+      </Section>
+      <div className="mx-4 mt-4">
+        <Button
+          className="w-full"
+          disabled={!valid}
+          onClick={async () => {
+            const food: Food = {
+              id: barcode ? `off:${barcode}` : `custom:${uid()}`,
+              name: f.name.trim(),
+              brand: f.brand.trim() || undefined,
+              barcode,
+              per100: { kcal: n(f.kcal), protein: n(f.protein), carbs: n(f.carbs), fat: n(f.fat), sugar: f.sugar ? n(f.sugar) : undefined, salt: f.salt ? n(f.salt) : undefined },
+              servingG: f.serving ? n(f.serving) : undefined,
+              source: 'custom',
+            }
+            await rememberFood(food)
+            onSaved(food)
+          }}
+        >
+          Speichern
+        </Button>
+      </div>
+    </Sheet>
+  )
+}
+
+export function AddFoodScreen({ meal, date, mode = 'search' }: { meal: Meal; date: string; mode?: 'search' | 'barcode' | 'photo' | 'quick' }) {
+  const push = useNav((s) => s.push)
+  const popToRoot = useNav((s) => s.popToRoot)
+  const [tab, setTab] = useState(mode)
+  const [custom, setCustom] = useState<{ barcode?: string } | null>(null)
+  const pick = useCallback((food: Food) => push({ name: 'food', food, meal, date }), [push, meal, date])
+  const label = MEALS.find((m) => m.id === meal)!.label
+  return (
+    <Screen title={label} back="Ernährung">
+      <div className="mx-4">
+        <Segmented value={tab} onChange={setTab} options={[{ value: 'search', label: 'Suchen' }, { value: 'barcode', label: 'Barcode' }, { value: 'photo', label: 'Foto' }, { value: 'quick', label: 'Schnell' }]} />
+      </div>
+      {tab === 'search' && <SearchTab onPick={pick} />}
+      {tab === 'barcode' && <BarcodeTab onPick={pick} onCustom={(barcode) => setCustom({ barcode })} />}
+      {tab === 'photo' && <PhotoTab onPick={pick} />}
+      {tab === 'quick' && (
+        <QuickTab
+          onCustom={() => setCustom({})}
+          onAdd={async (f) => {
+            await db.foodLog.put(makeEntry(f, 100, meal, date))
+            popToRoot()
+          }}
+        />
+      )}
+      <CustomFoodSheet open={!!custom} barcode={custom?.barcode} onClose={() => setCustom(null)} onSaved={(f) => { setCustom(null); pick(f) }} />
+    </Screen>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Food detail: amount, nutrients, health card
+// ---------------------------------------------------------------------------
+const NUTRI_COLORS: Record<string, string> = { a: '#038141', b: '#85bb2f', c: '#fecb02', d: '#ee8100', e: '#e63e11' }
+
+function HealthCard({ food }: { food: Food }) {
+  const h = healthReport(food)
+  const [showIngr, setShowIngr] = useState(false)
+  return (
+    <Section title="Gesundheits-Check" footer={food.source === 'off' ? 'Eigene Bewertung aus Nutri-Score, Verarbeitungsgrad (NOVA), Nährwerten und Zusatzstoffen. Daten: Open Food Facts.' : 'Grobe Schätzung aus den Nährwerten.'}>
+      <div className="flex items-center gap-4 px-4 py-4">
+        <div className="relative grid h-[72px] w-[72px] shrink-0 place-items-center rounded-full" style={{ background: `conic-gradient(${h.color} ${h.score * 3.6}deg, var(--fill) 0)` }}>
+          <div className="grid h-[58px] w-[58px] place-items-center rounded-full bg-[var(--surface)]">
+            <span className="num text-[22px] font-bold">{h.score}</span>
+          </div>
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[20px] font-bold" style={{ color: h.color }}>{h.label}</div>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {food.nutriScore && (
+              <span className="flex items-center gap-1 rounded-[6px] px-2 py-0.5 text-[13px] font-bold text-white" style={{ background: NUTRI_COLORS[food.nutriScore] }}>Nutri-Score {food.nutriScore.toUpperCase()}</span>
+            )}
+            {food.nova && <span className="rounded-[6px] bg-[var(--fill)] px-2 py-0.5 text-[13px] font-semibold">NOVA {food.nova}</span>}
+          </div>
+        </div>
+      </div>
+      {(h.good.length > 0 || h.bad.length > 0) && (
+        <div className="space-y-1.5 border-t border-[color:var(--line)] px-4 py-3 text-[15px]">
+          {h.good.map((g) => <div key={g} className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-[#30b35a]" />{g}</div>)}
+          {h.bad.map((b) => <div key={b} className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-[#ff453a]" />{b}</div>)}
+        </div>
+      )}
+      {h.controversial.length > 0 && (
+        <div className="border-t border-[color:var(--line)] px-4 py-3">
+          <div className="mb-1 flex items-center gap-1.5 text-[14px] font-semibold"><AlertTriangle size={16} className="text-[color:var(--color-sun)]" /> Umstrittene Zusatzstoffe</div>
+          {h.controversial.map((c) => <div key={c.code} className="text-[14px] text-[color:var(--ink-2)]">{c.code}: {c.name}</div>)}
+        </div>
+      )}
+      {food.allergens && food.allergens.length > 0 && (
+        <div className="border-t border-[color:var(--line)] px-4 py-3 text-[14px]"><span className="font-semibold">Allergene: </span>{food.allergens.join(', ')}</div>
+      )}
+      {food.ingredients && (
+        <button onClick={() => setShowIngr(!showIngr)} className="block w-full border-t border-[color:var(--line)] px-4 py-3 text-left text-[14px]">
+          <span className="font-semibold text-[color:var(--accent)]">{showIngr ? 'Zutaten ausblenden' : 'Zutaten anzeigen'}</span>
+          {showIngr && <p className="mt-1.5 text-[color:var(--ink-2)]">{food.ingredients}</p>}
+        </button>
+      )}
+    </Section>
+  )
+}
+
+export function FoodScreen({ food, meal: initialMeal, date, entryId, grams: initialGrams }: { food: Food; meal: Meal; date: string; entryId?: string; grams?: number }) {
+  const popToRoot = useNav((s) => s.popToRoot)
+  const stored = useLiveQuery(() => db.foods.get(food.id), [food.id])
+  const fav = !!stored?.favorite
+  const [grams, setGrams] = useState(initialGrams ?? food.servingG ?? 100)
+  const [meal, setMeal] = useState(initialMeal)
+  const n = forAmount(food.per100, grams)
+  const unit = food.unit ?? 'g'
+  const presets = [...new Set([food.servingG, 50, 100, 150, 200].filter((x): x is number => !!x))].slice(0, 4)
+
+  const add = async () => {
+    await rememberFood(food)
+    const entry = makeEntry(food, grams, meal, date)
+    await db.foodLog.put(entryId ? { ...entry, id: entryId } : entry)
+    popToRoot()
+  }
+  const toggleFav = async () => {
+    await rememberFood(food)
+    await db.foods.update(food.id, { favorite: fav ? 0 : 1 })
+  }
+
+  return (
+    <Screen title={food.name} back right={<button aria-label={fav ? 'Favorit entfernen' : 'Als Favorit merken'} onClick={toggleFav} className="press p-2 text-[color:var(--color-danger)]"><Heart size={22} className={fav ? 'fill-current' : ''} /></button>}>
+      {(food.brand || food.image) && (
+        <div className="mx-5 -mt-1 flex items-center gap-3">
+          {food.image && <img src={food.image} alt="" className="h-16 w-16 rounded-[12px] bg-white object-contain" />}
+          {food.brand && <span className="text-[15px] text-[color:var(--ink-2)]">{food.brand}</span>}
+        </div>
+      )}
+
+      <section className="mx-4 mt-4 rounded-[22px] bg-[var(--surface)] p-5 shadow-[var(--shadow-soft)]">
+        <div className="flex items-end justify-between">
+          <div>
+            <div className="num text-[44px] font-bold leading-none">{fmt(n.kcal)}</div>
+            <div className="mt-1 text-[14px] text-[color:var(--ink-2)]">kcal in {fmt(grams)} {unit}</div>
+          </div>
+          <Stepper value={grams} step={grams >= 100 ? 10 : 5} min={1} max={5000} format={(v) => `${v} ${unit}`} onChange={setGrams} />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {presets.map((p) => (
+            <button key={p} onClick={() => setGrams(p)} className={cx('press h-8 rounded-full px-3 text-[14px] font-medium', grams === p ? 'bg-[var(--ink)] text-[color:var(--bg)]' : 'bg-[var(--fill)]')}>
+              {p === food.servingG ? food.servingLabel ?? `Portion (${p} ${unit})` : `${p} ${unit}`}
+            </button>
+          ))}
+        </div>
+        <div className="mt-4 grid grid-cols-3 gap-2">
+          {MACROS.map((m) => (
+            <div key={m.key} className="rounded-[14px] p-3" style={{ background: `color-mix(in srgb, ${m.color} 12%, transparent)` }}>
+              <div className="text-[12px] font-semibold" style={{ color: m.color }}>{m.label}</div>
+              <div className="num text-[20px] font-bold">{fmt(n[m.key], 1)} g</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <div className="mx-4 mt-4">
+        <Segmented value={meal} onChange={setMeal} options={MEALS.map((m) => ({ value: m.id, label: m.label.replace('Mittagessen', 'Mittag').replace('Abendessen', 'Abend') }))} />
+      </div>
+      <div className="mx-4 mt-3">
+        <Button className="w-full" icon={entryId ? undefined : Plus} onClick={add}>{entryId ? 'Speichern' : `Zu ${MEALS.find((m) => m.id === meal)!.label} hinzufügen`}</Button>
+      </div>
+
+      {food.source !== 'quick' && food.source !== 'dish' && <HealthCard food={food} />}
+
+      <Section title={`Pro 100 ${unit}`}>
+        <Row title="Kalorien" value={`${fmt(food.per100.kcal)} kcal`} />
+        <Row title="Protein" value={`${fmt(food.per100.protein, 1)} g`} />
+        <Row title="Kohlenhydrate" value={`${fmt(food.per100.carbs, 1)} g`} />
+        {food.per100.sugar !== undefined && <Row title="davon Zucker" value={`${fmt(food.per100.sugar, 1)} g`} />}
+        <Row title="Fett" value={`${fmt(food.per100.fat, 1)} g`} />
+        {food.per100.satFat !== undefined && <Row title="davon gesättigt" value={`${fmt(food.per100.satFat, 1)} g`} />}
+        {food.per100.fiber !== undefined && <Row title="Ballaststoffe" value={`${fmt(food.per100.fiber, 1)} g`} />}
+        {food.per100.salt !== undefined && <Row title="Salz" value={`${fmt(food.per100.salt, 2)} g`} />}
+      </Section>
+      {food.source === 'dish' && <p className="mx-6 mt-3 text-[13px] text-[color:var(--ink-3)]">Durchschnittswerte für dieses Gericht. Je nach Rezept und Portion kann es deutlich abweichen.</p>}
+    </Screen>
+  )
+}
+
+// ---------------------------------------------------------------------------
+export function NutritionGoalsScreen() {
+  const s = useSettings()
+  const profile = useProfile()
+  const t = useTargets()
+  const kcalMacros = kcalFromMacros(t.protein, t.carbs, t.fat)
+  return (
+    <Screen title="Ziele" back="Ernährung">
+      <Section footer={`Aus den Makros ergeben sich ${fmt(kcalMacros)} kcal.`}>
+        <div className="flex items-center justify-between px-4 py-2.5"><span>Kalorien</span><Stepper value={t.kcal} step={50} min={1000} max={6000} format={(v) => `${v}`} onChange={(v) => saveSettings({ kcalTarget: v })} /></div>
+        <div className="flex items-center justify-between px-4 py-2.5"><span>Protein</span><Stepper value={t.protein} step={5} min={20} max={400} format={(v) => `${v} g`} onChange={(v) => saveSettings({ proteinTarget: v })} /></div>
+        <div className="flex items-center justify-between px-4 py-2.5"><span>Kohlenhydrate</span><Stepper value={t.carbs} step={10} min={0} max={800} format={(v) => `${v} g`} onChange={(v) => saveSettings({ carbsTarget: v })} /></div>
+        <div className="flex items-center justify-between px-4 py-2.5"><span>Fett</span><Stepper value={t.fat} step={5} min={10} max={300} format={(v) => `${v} g`} onChange={(v) => saveSettings({ fatTarget: v })} /></div>
+      </Section>
+      <Section>
+        <div className="flex items-center justify-between px-4 py-2.5"><span>Wasser</span><Stepper value={s.waterGoalMl} step={250} min={1000} max={6000} format={(v) => `${fmt(v / 1000, 2)} l`} onChange={(v) => saveSettings({ waterGoalMl: v })} /></div>
+      </Section>
+      {profile && (
+        <Section footer="Berechnet aus Grösse, Gewicht, Alter, Aktivität und Ziel.">
+          <Row
+            title={<span className="text-[color:var(--accent)]">Aus Profil neu berechnen</span>}
+            onClick={() => {
+              const m = macroTargets(profile)
+              void saveSettings({ kcalTarget: m.kcal, proteinTarget: m.protein, carbsTarget: m.carbs, fatTarget: m.fat })
+            }}
+          />
+        </Section>
+      )}
+    </Screen>
+  )
+}

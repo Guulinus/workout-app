@@ -14,10 +14,12 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.2.3",
+    "barcode-detector": "^3.2.5",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "lucide-react": "^1.83.0",
     "motion": "^14.14.0",
+    "onnxruntime-web": "^1.31.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.0.0"

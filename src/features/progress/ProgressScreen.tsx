@@ -1,10 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Apple, Barcode, Camera, CalendarRange, ShoppingCart } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useProfile } from '@/app/hooks'
 import { db } from '@/db/db'
 import { todayKey, uid } from '@/lib/id'
-import { Button, Row, Screen, Section, Stepper } from '@/ui'
+import { Button, Screen, Section, Stepper } from '@/ui'
 
 /** Exponentially smoothed trend, like a 10-day moving average but responsive. */
 export function trend(values: number[], alpha = 0.2): number[] {
@@ -90,23 +89,6 @@ export function ProgressScreen() {
         </div>
       </Section>
       <p className="mx-6 mt-6 text-center text-[14px] text-[color:var(--ink-3)]">Rekorde, Körpermasse, Fortschrittsfotos und Muskel-Heatmap kommen in einem der nächsten Updates.</p>
-    </Screen>
-  )
-}
-
-const Soon = () => <span className="shrink-0 rounded-full bg-[var(--fill)] px-2.5 py-1 text-[12px] font-semibold text-[color:var(--ink-2)]">Bald</span>
-
-export function NutritionScreen() {
-  return (
-    <Screen title="Ernährung">
-      <p className="px-5 text-[15px] text-[color:var(--ink-2)]">Dieser Bereich kommt mit dem nächsten Update. Geplant sind:</p>
-      <Section>
-        <Row icon={Barcode} iconColor="var(--color-sage)" title="Barcode scannen" subtitle="Makros, Nutri-Score, Gesundheits-Check" right={<Soon />} />
-        <Row icon={Camera} iconColor="var(--color-sky)" title="Essen fotografieren" subtitle="Erkennung direkt auf dem Handy" right={<Soon />} />
-        <Row icon={Apple} iconColor="var(--color-ember)" title="Tagebuch und Ziele" subtitle="Kalorien, Makros, Wasser" right={<Soon />} />
-        <Row icon={CalendarRange} iconColor="var(--color-plum)" title="Essensplan und Rezepte" right={<Soon />} />
-        <Row icon={ShoppingCart} iconColor="var(--color-sun)" title="Einkaufsliste" right={<Soon />} />
-      </Section>
     </Screen>
   )
 }

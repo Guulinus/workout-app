@@ -8,7 +8,8 @@ import { HistoryScreen, PickExerciseScreen, PlanDayScreen, PlanSettingsScreen, S
 import { LibraryScreen } from '@/features/exercises/LibraryScreen'
 import { ExerciseDetail } from '@/features/exercises/ExerciseDetail'
 import { WorkoutPlayer } from '@/features/workout/WorkoutPlayer'
-import { NutritionScreen, ProgressScreen } from '@/features/progress/ProgressScreen'
+import { ProgressScreen } from '@/features/progress/ProgressScreen'
+import { AddFoodScreen, FoodScreen, NutritionGoalsScreen, NutritionScreen } from '@/features/nutrition/NutritionScreens'
 import { AppearanceScreen, DataScreen, DisplayInfoScreen, EditProfileScreen, EquipmentScreen, ProfileScreen, TrainingSettingsScreen } from '@/features/profile/ProfileScreens'
 import { useWorkout } from '@/features/workout/workoutStore'
 import { cx } from '@/ui'
@@ -66,6 +67,12 @@ function RouteView({ route, tab }: { route: Route; tab: Tab }) {
       return <DataScreen />
     case 'display':
       return <DisplayInfoScreen />
+    case 'addFood':
+      return <AddFoodScreen meal={route.meal} date={route.date} mode={route.mode} />
+    case 'food':
+      return <FoodScreen food={route.food} meal={route.meal} date={route.date} entryId={route.entryId} grams={route.grams} />
+    case 'nutritionGoals':
+      return <NutritionGoalsScreen />
   }
 }
 
