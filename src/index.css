@@ -109,12 +109,6 @@ button {
 .app-root {
   position: fixed;
   inset: 0;
-  bottom: calc(-1 * var(--vh-gap, 0px));
-}
-
-/* every full-screen layer (sheets, camera, scanner, workout) also reaches the real bottom */
-.fixed.inset-0 {
-  bottom: calc(-1 * var(--vh-gap, 0px));
 }
 
 /* iOS 26 style floating tab bar: sits low, partly over the home-indicator zone */

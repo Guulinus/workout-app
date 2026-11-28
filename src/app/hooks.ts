@@ -79,38 +79,22 @@ export function useNow(intervalMs = 1000) {
 }
 
 /**
- * iOS home-screen apps differ between versions:
- * - some report a top inset of 0, which puts buttons under the clock
- * - iOS 26 blurs a band below the status bar, so buttons need extra room
- * - some already end the viewport above the home indicator and still report
- *   a bottom inset, which made the tab bar float too high (inset counted twice)
- * Measure once at start and correct the CSS variables.
+ * With a solid status bar the web view starts below the clock and reaches the
+ * bottom of the screen, so the reported safe areas are correct as they are.
+ * Only safeguard: if the window still ends clearly above the screen bottom
+ * (no room for the home indicator), do not add the bottom inset on top of it.
  */
 export function applySafeAreaFallback() {
-  const probe = (prop: 'top' | 'bottom') => {
-    const el = document.createElement('div')
-    el.style.cssText = `position:fixed;left:0;${prop}:0;height:env(safe-area-inset-${prop},0px);visibility:hidden;pointer-events:none`
-    document.body.appendChild(el)
-    const h = el.getBoundingClientRect().height
-    el.remove()
-    return h
-  }
   const ios = /iPhone|iPod/.test(navigator.userAgent)
   const standalone = (navigator as Navigator & { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches
   if (!ios || !standalone) return
-  const root = document.documentElement.style
-  const top = probe('top')
-  if (top < 20) root.setProperty('--safe-top-min', screen.height >= 852 ? '59px' : '47px')
-  // room for the iOS 26 status bar blur
-  root.setProperty('--safe-top-extra', '14px')
-  // iOS 26 bug: with the translucent status bar the window is shorter than the
-  // screen by about the status bar height, leaving a black band at the bottom.
-  // Extend all full-screen layers by the missing height (only in portrait).
-  const fixGap = () => {
-    const portrait = window.innerHeight > window.innerWidth
-    const gap = portrait ? Math.max(0, Math.round(screen.height - window.innerHeight)) : 0
-    root.setProperty('--vh-gap', gap >= 20 && gap <= 80 ? `${gap}px` : '0px')
+  const check = () => {
+    if (window.innerHeight < window.innerWidth) return // landscape: leave as is
+    // Normal: window = screen minus the status bar (≤ 62 pt).
+    // If clearly more is missing, the home-indicator zone is already excluded.
+    const missing = screen.height - window.innerHeight
+    document.documentElement.style.setProperty('--safe-bottom', missing > 70 ? '0px' : 'var(--safe-bottom-raw)')
   }
-  fixGap()
-  window.addEventListener('resize', fixGap)
+  check()
+  window.addEventListener('resize', check)
 }
