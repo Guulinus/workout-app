@@ -10,6 +10,7 @@ import { useTargets } from '@/features/nutrition/NutritionScreens'
 import { startOfWeek } from '@/features/today/TodayScreen'
 import { Button, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, cx } from '@/ui'
 import { BodyMap, REGION_DE } from './BodyMap'
+import { toast } from '@/ui/feedback'
 import { computeBadges, muscleLoad, personalRecords, weekSummary, type Badge, type Region } from './stats'
 
 /** Exponentially smoothed trend, like a 10-day moving average but responsive. */
@@ -203,6 +204,7 @@ export function ProgressScreen() {
     await db.weights.put({ id: existing?.id ?? uid(), date, kg: value })
     if (profile) await db.profile.put({ ...profile, weightKg: value })
     setKg(null)
+    toast(`${value.toFixed(1)} kg eingetragen`)
   }
   const t = weights && weights.length ? trend(weights.map((w) => w.kg)) : []
   const change = weights && weights.length > 1 ? Math.round((t[t.length - 1] - weights[0].kg) * 10) / 10 : 0
@@ -334,6 +336,7 @@ export function ProgressScreen() {
               }
               await db.measurements.put(entry)
               setMeasureOpen(false)
+              toast('Masse gespeichert')
             }}
           >
             Speichern

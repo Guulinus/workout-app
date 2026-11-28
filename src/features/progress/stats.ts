@@ -36,7 +36,11 @@ export function personalRecords(sessions: Session[]): Map<string, Record_> {
 
 /** Records broken by `session` compared to everything before it. */
 export function newRecords(session: Session, before: Session[]): { exerciseId: string; text: string }[] {
-  const prev = personalRecords(before)
+  return recordsAgainst(session, personalRecords(before))
+}
+
+/** Same as newRecords, but against an already computed record map (fast path). */
+export function recordsAgainst(session: Session, prev: Map<string, Record_>): { exerciseId: string; text: string }[] {
   const now = personalRecords([session])
   const out: { exerciseId: string; text: string }[] = []
   for (const [id, r] of now) {
@@ -197,8 +201,7 @@ export function computeBadges(i: BadgeInput): Badge[] {
   const pushups = sets.filter((x) => i.catalog.get(x.exerciseId)?.camera === 'pushup').reduce((a, x) => a + x.reps, 0)
   const streak = bestWeekStreak(done, i.daysPerWeek)
   let prs = 0
-  const sorted = [...done].sort((a, b) => a.startedAt - b.startedAt)
-  sorted.forEach((s, k) => (prs += newRecords(s, sorted.slice(0, k)).length))
+  for (const n of recordCounts(done).values()) prs += n
   const foodDays = maxConsecutiveDays(i.food.map((f) => f.date))
   const waterDays = maxConsecutiveDays(i.water.filter((w) => w.ml >= i.waterGoal).map((w) => w.date))
   const proteinByDay = new Map<string, number>()
@@ -237,4 +240,31 @@ export function computeBadges(i: BadgeInput): Badge[] {
     b('protein7', 'nutrition', 'Proteinmaschine', '7 Tage in Folge Proteinziel erreicht', proteinDays, 7),
     b('water7', 'nutrition', 'Gut hydriert', '7 Tage in Folge Wasserziel erreicht', waterDays, 7),
   ]
+}
+
+/**
+ * Number of records per session, computed in one pass over the history
+ * (instead of re-reading all earlier sessions for every session).
+ */
+export function recordCounts(sessions: Session[]): Map<string, number> {
+  const sorted = sessions.filter((s) => s.endedAt).sort((a, b) => a.startedAt - b.startedAt)
+  const best = new Map<string, Record_>()
+  const out = new Map<string, number>()
+  for (const s of sorted) {
+    out.set(s.id, recordsAgainst(s, best).length)
+    for (const [id, r] of personalRecords([s])) {
+      const b = best.get(id)
+      if (!b) {
+        best.set(id, r)
+        continue
+      }
+      best.set(id, {
+        exerciseId: id,
+        e1rm: !b.e1rm || (r.e1rm && r.e1rm.value > b.e1rm.value) ? r.e1rm ?? b.e1rm : b.e1rm,
+        maxReps: !b.maxReps || (r.maxReps && r.maxReps.value > b.maxReps.value) ? r.maxReps ?? b.maxReps : b.maxReps,
+        maxSeconds: !b.maxSeconds || (r.maxSeconds && r.maxSeconds.value > b.maxSeconds.value) ? r.maxSeconds ?? b.maxSeconds : b.maxSeconds,
+      })
+    }
+  }
+  return out
 }

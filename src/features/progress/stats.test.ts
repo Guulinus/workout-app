@@ -68,3 +68,23 @@ describe('streaks and badges', () => {
     expect(w).toMatchObject({ workouts: 2, avgKcal: 2000, avgProtein: 120, loggedDays: 1 })
   })
 })
+
+import { recordCounts } from './stats'
+describe('record counting in one pass', () => {
+  it('matches the slow per-session version', () => {
+    const list = [
+      session('2026-11-02', [{ id: 'Dumbbell_Bench_Press', reps: 10, kg: 20 }, { id: 'Pushups', reps: 12 }]),
+      session('2026-11-05', [{ id: 'Dumbbell_Bench_Press', reps: 8, kg: 24 }, { id: 'Pushups', reps: 10 }]),
+      session('2026-11-08', [{ id: 'Dumbbell_Bench_Press', reps: 8, kg: 22 }, { id: 'Pushups', reps: 15 }]),
+      session('2026-11-11', [{ id: 'Dumbbell_Bench_Press', reps: 9, kg: 24 }, { id: 'Pushups', reps: 15 }]),
+    ]
+    const fast = recordCounts(list)
+    list.forEach((s, i) => expect(fast.get(s.id), s.id).toBe(newRecords(s, list.slice(0, i)).length))
+  })
+  it('stays fast with a long history', () => {
+    const many = Array.from({ length: 400 }, (_, i) => session(`2026-0${1 + (i % 9)}-${String(1 + (i % 27)).padStart(2, '0')}`, [{ id: 'Dumbbell_Bench_Press', reps: 8 + (i % 5), kg: 20 + (i % 7) }, { id: 'Pushups', reps: 10 + (i % 9) }], 6 + (i % 14)))
+    const t = performance.now()
+    recordCounts(many)
+    expect(performance.now() - t).toBeLessThan(200)
+  })
+})

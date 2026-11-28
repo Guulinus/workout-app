@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
 import { App } from './app/App'
 import { applySafeAreaFallback } from './app/hooks'
+import { installGlobalErrorToasts } from './ui/feedback'
 import './index.css'
 
 // Updates: the new service worker installs and takes over in the background.
@@ -27,6 +28,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && updated) location.reload()
 })
 applySafeAreaFallback()
+installGlobalErrorToasts()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

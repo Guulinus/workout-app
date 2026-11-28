@@ -81,7 +81,7 @@ export function Screen({
 // ---------------------------------------------------------------------------
 export function Section({ title, footer, children, className }: { title?: ReactNode; footer?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cx('mx-4 mt-6', className)}>
+    <section className={cx('enter mx-4 mt-6', className)}>
       {title && <h2 className="mb-1.5 px-4 text-[13px] font-medium text-[color:var(--ink-2)]">{title}</h2>}
       <div className="overflow-hidden rounded-[14px] bg-[var(--surface)] shadow-[var(--shadow-soft)]">{children}</div>
       {footer && <p className="mt-1.5 px-4 text-[13px] leading-snug text-[color:var(--ink-3)]">{footer}</p>}
@@ -160,7 +160,8 @@ export function Button({
 }: {
   'aria-label'?: string
   children: ReactNode
-  onClick?: () => void
+  /** may return a promise: the button is locked until it settles (no double taps) */
+  onClick?: () => void | Promise<unknown>
   variant?: 'primary' | 'tinted' | 'plain' | 'danger'
   size?: 'lg' | 'md' | 'sm'
   className?: string
@@ -168,6 +169,7 @@ export function Button({
   icon?: LucideIcon
   type?: 'button' | 'submit'
 }) {
+  const [busy, setBusy] = useState(false)
   const v = {
     primary: 'bg-[linear-gradient(180deg,color-mix(in_srgb,var(--accent)_82%,white),var(--accent)_55%)] text-white shadow-[0_10px_28px_-12px_var(--accent),inset_0_1px_0_rgba(255,255,255,0.25)]',
     tinted: 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-[color:var(--accent)]',
@@ -176,7 +178,7 @@ export function Button({
   }[variant]
   const s = { lg: 'h-[52px] px-6 text-[17px] rounded-[14px]', md: 'h-11 px-4 text-[16px] rounded-[12px]', sm: 'h-8 px-3 text-[15px] rounded-full' }[size]
   return (
-    <button type={type} aria-label={ariaLabel} onClick={() => { if (onClick) { haptic(variant === 'primary' ? 'medium' : 'light'); onClick() } }} disabled={disabled} className={cx('press inline-flex items-center justify-center gap-2 font-semibold disabled:opacity-40', v, s, className)}>
+    <button type={type} aria-label={ariaLabel} aria-busy={busy || undefined} onClick={async () => { if (!onClick || busy) return; haptic(variant === 'primary' ? 'medium' : 'light'); const r = onClick(); if (r instanceof Promise) { setBusy(true); try { await r } finally { setBusy(false) } } }} disabled={disabled || busy} className={cx('press inline-flex items-center justify-center gap-2 font-semibold disabled:opacity-40', v, s, className)}>
       {Icon && <Icon size={size === 'sm' ? 16 : 20} strokeWidth={2.4} />}
       {children}
     </button>

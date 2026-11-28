@@ -19,6 +19,7 @@ import { AppearanceScreen, DataScreen, DisplayInfoScreen, EditProfileScreen, Equ
 import { useWorkout } from '@/features/workout/workoutStore'
 import { haptic } from '@/lib/haptics'
 import { cx } from '@/ui'
+import { ErrorBoundary, Toasts } from '@/ui/feedback'
 
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: 'today', label: 'Heute', icon: Sun },
@@ -136,7 +137,9 @@ function StackScreen({ e, tab, depth, top }: { e: Entry; tab: Tab; depth: number
       aria-hidden={!isTop}
     >
       {covered && <div className="pointer-events-auto absolute inset-0 z-40" />}
-      <RouteView route={e.route} tab={tab} />
+      <ErrorBoundary>
+        <RouteView route={e.route} tab={tab} />
+      </ErrorBoundary>
       {isTop && depth > 0 && <div className="absolute inset-y-0 left-0 z-40 w-5 touch-none" onPointerDown={(ev) => drag.start(ev)} />}
     </motion.div>
   )
@@ -146,13 +149,19 @@ function TabStack({ tab, active }: { tab: Tab; active: boolean }) {
   const stack = useNav((s) => s.stacks[tab])
   const top = stack.length - 1
   return (
-    <div className={cx('absolute inset-0 overflow-hidden', !active && 'hidden')}>
+    <motion.div
+      className={cx('absolute inset-0 overflow-hidden', !active && 'hidden')}
+      // a short cross-fade when a tab becomes active feels smoother than a hard cut
+      animate={{ opacity: active ? 1 : 0 }}
+      initial={false}
+      transition={{ duration: 0.16, ease: 'easeOut' }}
+    >
       <AnimatePresence initial={false}>
         {stack.map((e, i) => (
           <StackScreen key={e.k} e={e} tab={tab} depth={i} top={top} />
         ))}
       </AnimatePresence>
-    </div>
+    </motion.div>
   )
 }
 
@@ -205,7 +214,12 @@ export function App() {
   const error = useCatalogStore((s) => s.error)
   const { tab, visited, workout } = useNav()
 
-  if (profile === null || plan === null) return <div className="app-root bg-[var(--bg)]" />
+  if (profile === null || plan === null)
+    return (
+      <div className="app-root grid place-items-center bg-[var(--bg)]">
+        <motion.img src={`${import.meta.env.BASE_URL}icons/icon.svg`} alt="" className="h-20 w-20 rounded-[22px]" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.4, delay: 0.15 }} />
+      </div>
+    )
   if (!profile || !plan) return <Onboarding />
 
   return (
@@ -215,7 +229,12 @@ export function App() {
         <TabStack key={t} tab={t} active={t === tab} />
       ))}
       <TabBar />
-      {workout && <WorkoutPlayer />}
+      {workout && (
+        <ErrorBoundary>
+          <WorkoutPlayer />
+        </ErrorBoundary>
+      )}
+      <Toasts />
     </div>
   )
 }

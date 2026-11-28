@@ -93,6 +93,16 @@ export function LibraryScreen({ onPick, title = 'Übungen', back, right }: { onP
         ))}
       </div>
       <p className="mx-5 mt-3 text-[13px] text-[color:var(--ink-3)]">{catalog ? `${list.length} Übungen` : 'Lade Übungen …'}</p>
+      {!catalog && (
+        <div className="mx-4 mt-1.5 space-y-3 rounded-[14px] bg-[var(--surface)] p-3">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="flex items-center gap-3">
+              <div className="skeleton h-14 w-14 rounded-[10px]" />
+              <div className="flex-1 space-y-2"><div className="skeleton h-3.5 w-2/3 rounded" /><div className="skeleton h-3 w-1/3 rounded" /></div>
+            </div>
+          ))}
+        </div>
+      )}
       {visible.length > 0 && (
         <div className="mx-4 mt-1.5 overflow-hidden rounded-[14px] bg-[var(--surface)] shadow-[var(--shadow-soft)]">
           {visible.map((ex) => (

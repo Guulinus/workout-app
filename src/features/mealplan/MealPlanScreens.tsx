@@ -11,6 +11,7 @@ import { MEALS, fmt, makeEntry, mealForTime } from '@/features/nutrition/nutrien
 import { useTargets } from '@/features/nutrition/NutritionScreens'
 import { startOfWeek } from '@/features/today/TodayScreen'
 import { Button, Chip, Empty, Row, Screen, Section, Sheet, Stepper, TextField, Toggle, cx } from '@/ui'
+import { toast } from '@/ui/feedback'
 import { dayTotals, formatAmount, generateWeekPlan, isoWeek, perServing, recipeAsFood, servingGrams, shoppingFromPlan, weekDates } from './planning'
 
 export function useRecipes() {
@@ -317,6 +318,7 @@ export function MealPlanScreen() {
     const plan = generateWeekPlan(list, future, { kcal: t.kcal, protein: t.protein }, prefs, Date.now() % 100000, keep)
     await db.mealPlan.bulkPut(plan)
     setAuto(false)
+    toast(`${plan.length} Mahlzeiten geplant`)
     setMsg(`${plan.length} Mahlzeiten geplant`)
   }
 

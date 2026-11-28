@@ -1,6 +1,6 @@
 // Experience points and levels: every workout pays out XP, records and camera proof pay extra.
 import type { Session } from '@/lib/types'
-import { newRecords } from './stats'
+import { newRecords, recordCounts } from './stats'
 
 export const XP = {
   workout: 50,
@@ -16,10 +16,10 @@ export interface XpBreakdown {
   parts: { label: string; xp: number }[]
 }
 
-export function xpForSession(s: Session, before: Session[]): XpBreakdown {
+export function xpForSession(s: Session, before: Session[], knownRecords?: number): XpBreakdown {
   const sets = s.exercises.flatMap((e) => e.sets.filter((x) => x.done))
   const volume = sets.reduce((a, x) => a + x.reps * (x.weightKg ?? 0), 0)
-  const records = newRecords(s, before).length
+  const records = knownRecords ?? newRecords(s, before).length
   const camera = sets.filter((x) => x.camera).length
   const parts = [
     { label: 'Training abgeschlossen', xp: sets.length ? XP.workout : 0 },
@@ -32,8 +32,8 @@ export function xpForSession(s: Session, before: Session[]): XpBreakdown {
 }
 
 export function totalXp(sessions: Session[]): number {
-  const done = sessions.filter((s) => s.endedAt).sort((a, b) => a.startedAt - b.startedAt)
-  return done.reduce((a, s, i) => a + xpForSession(s, done.slice(0, i)).total, 0)
+  const counts = recordCounts(sessions)
+  return sessions.filter((s) => s.endedAt).reduce((a, s) => a + xpForSession(s, [], counts.get(s.id) ?? 0).total, 0)
 }
 
 /** XP needed to go from level n to n+1 (grows gently). */

@@ -207,8 +207,11 @@ export function WorkoutPlayer() {
     } else if (remaining === 0 && !lastExercise) w.setCurrent(w.current + 1)
   }
 
+  const finishingRef = useRef(false)
   const finish = async (fb: Feedback) => {
-    if (!session || !catalog) return
+    // a quick double tap must not complete the workout twice (plan would advance twice)
+    if (!session || !catalog || finishingRef.current) return
+    finishingRef.current = true
     const before = (await db.sessions.toArray()).filter((x) => x.endedAt)
     const me = profile ?? { weightKg: 75, sex: 'male' as const }
     const rankBefore = computeRanks(before, catalog, me)
@@ -327,7 +330,9 @@ export function WorkoutPlayer() {
                           <NumInput label={`Wiederholungen Satz ${si + 1}`} value={s.reps} done={s.done} onChange={(v) => w.updateSet(w.current, si, { reps: v })} />
                         )}
                         <button aria-label={s.done ? 'Satz zurücksetzen' : 'Satz abhaken'} onClick={() => completeSet(si)} className={cx('press grid h-10 w-12 place-items-center rounded-[10px] transition-colors', s.done ? 'bg-[var(--color-sage)] text-white' : 'bg-[var(--fill)] text-[color:var(--ink-3)]')}>
-                          {s.camera ? <ShieldCheck size={22} strokeWidth={2.6} /> : <Check size={22} strokeWidth={3} />}
+                          <motion.span key={s.done ? 'on' : 'off'} initial={s.done ? { scale: 0.4 } : false} animate={{ scale: 1 }} transition={{ type: 'spring', damping: 9, stiffness: 420 }}>
+                            {s.camera ? <ShieldCheck size={22} strokeWidth={2.6} /> : <Check size={22} strokeWidth={3} />}
+                          </motion.span>
                         </button>
                       </div>
                     ))}

@@ -12,6 +12,7 @@ import { macroTargets } from '@/lib/tdee'
 import type { Food, FoodEntry, Meal } from '@/lib/types'
 import { Button, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, cx } from '@/ui'
 import { BarcodeScanner } from './BarcodeScanner'
+import { toast } from '@/ui/feedback'
 import { AlternativesCard } from './AlternativesCard'
 import { fileToBitmap, preloadFoodModel, recognizeFood, type Guess } from './foodAi'
 import { AiError, SHARED_KEY, analyzeFoodPhoto, effectiveKey, toDataUrl, type AiItem, type AiResult } from './cloudAi'
@@ -618,6 +619,7 @@ export function AddFoodScreen({ meal, date, mode = 'search', code }: { meal: Mea
               const food: Food = { id: `ai:${uid()}`, name: i.name, per100: { kcal: Math.round(i.kcal * f), protein: i.protein * f, carbs: i.carbs * f, fat: i.fat * f }, source: 'quick' }
               await db.foodLog.put(makeEntry(food, i.grams, meal, date))
             }
+            toast(`${items.length} ${items.length === 1 ? 'Eintrag' : 'Einträge'} hinzugefügt`)
             popToRoot()
           }}
         />
@@ -627,6 +629,7 @@ export function AddFoodScreen({ meal, date, mode = 'search', code }: { meal: Mea
           onCustom={() => setCustom({})}
           onAdd={async (f) => {
             await db.foodLog.put(makeEntry(f, 100, meal, date))
+            toast('Eingetragen')
             popToRoot()
           }}
         />
@@ -701,6 +704,7 @@ export function FoodScreen({ food, meal: initialMeal, date, entryId, grams: init
     await rememberFood(food)
     const entry = makeEntry(food, grams, meal, date)
     await db.foodLog.put(entryId ? { ...entry, id: entryId } : entry)
+    toast(entryId ? 'Gespeichert' : `Zu ${MEALS.find((m) => m.id === meal)!.label} hinzugefügt`)
     popToRoot()
   }
   const toggleFav = async () => {
