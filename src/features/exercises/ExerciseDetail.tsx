@@ -47,14 +47,13 @@ export function ExerciseDetail({ id }: { id: string }) {
         {best ? <Row title="Geschätztes 1RM" value={`${best} kg`} /> : null}
       </Section>
 
-      <Section footer="Im Training auf „Mit Kamera zählen“ tippen. Die Erkennung läuft nur auf deinem Handy.">
-        <Row
-          icon={Camera}
-          iconColor="var(--color-sky)"
-          title={ex.camera ? 'Kamera-Zähler mit Formcheck' : 'Kamera-Zähler'}
-          subtitle={ex.camera === 'pushup' ? 'Handy unter die Brust oder seitlich' : ex.load === 'time' ? 'Misst die Zeit in korrekter Position' : 'Handy so hinstellen, dass du ganz zu sehen bist'}
-        />
-      </Section>
+      <div className="mx-4 mt-6 flex gap-3 rounded-[16px] bg-[color-mix(in_srgb,var(--color-sky)_12%,transparent)] p-4">
+        <Camera size={22} className="mt-0.5 shrink-0 text-[color:var(--color-sky)]" />
+        <p className="text-[15px] leading-snug">
+          <span className="font-semibold">{ex.camera ? 'Kamera-Zähler mit Formcheck. ' : 'Kamera-Zähler. '}</span>
+          {ex.camera === 'pushup' ? 'Handy unter die Brust oder seitlich hinstellen.' : ex.load === 'time' ? 'Misst die Zeit nur in korrekter Position.' : 'Handy so hinstellen, dass du ganz zu sehen bist.'} Im Training auf „Mit Kamera zählen“ tippen.
+        </p>
+      </div>
 
       {(easier || harder) && (
         <Section title="Progression">

@@ -242,7 +242,7 @@ export function WorkoutPlayer() {
         </div>
       ) : (
         <>
-          <header className="pt-safe border-b border-[color:var(--line)] bg-[var(--bar)] backdrop-blur-xl">
+          <header className="pt-safe border-b border-[color:var(--line)] bg-[var(--nav-bar)] backdrop-blur-xl">
             <div className="flex h-12 items-center px-2">
               <button onClick={close} aria-label="Minimieren" className="press p-2 text-[color:var(--accent)]"><ChevronLeft size={26} className="-rotate-90" /></button>
               <div className="flex-1 text-center">

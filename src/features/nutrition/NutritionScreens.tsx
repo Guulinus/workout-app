@@ -160,7 +160,7 @@ export function NutritionScreen() {
         <KcalRing eaten={totals.kcal} target={t.kcal} />
         <div className="min-w-0 flex-1 space-y-3">
           <div className="num text-[13px] text-[color:var(--ink-2)]"><span className="text-[17px] font-semibold text-[color:var(--ink)]">{fmt(totals.kcal)}</span> von {fmt(t.kcal)} kcal</div>
-          {MACROS.map((m) => <MacroBar key={m.key} label={m.label} value={totals[m.key]} target={t[m.key]} color={m.color} />)}
+          {MACROS.map((m) => <MacroBar key={m.key} label={m.key === 'carbs' ? 'Kohlenh.' : m.label} value={totals[m.key]} target={t[m.key]} color={m.color} />)}
         </div>
       </section>
 
@@ -173,18 +173,37 @@ export function NutritionScreen() {
         ))}
       </div>
 
-      {MEALS.map((m) => {
-        const list = byMeal[m.id]
-        const sum = sumEntries(list)
-        return (
-          <Section key={m.id} title={<span className="flex justify-between"><span>{m.label}</span>{list.length > 0 && <span className="num">{fmt(sum.kcal)} kcal</span>}</span>}>
-            {list.map((e) => (
-              <Row key={e.id} title={e.name} subtitle={`${fmt(e.grams)} g, ${fmt(e.protein)} g Protein`} value={<span className="num">{fmt(e.kcal)}</span>} onClick={() => setEdit(e)} />
-            ))}
-            <Row icon={Plus} iconColor="var(--color-sage)" title={<span className="text-[color:var(--accent)]">Hinzufügen</span>} onClick={() => add('search', m.id)} />
-          </Section>
-        )
-      })}
+      <h2 className="mx-8 mb-1.5 mt-6 text-[13px] font-medium text-[color:var(--ink-2)]">Mahlzeiten</h2>
+      <div className="mx-4 overflow-hidden rounded-[14px] bg-[var(--surface)] shadow-[var(--shadow-soft)]">
+        {MEALS.map((m, mi) => {
+          const list = byMeal[m.id]
+          const sum = sumEntries(list)
+          return (
+            <div key={m.id} className={cx(mi > 0 && 'border-t border-[color:var(--line)]')}>
+              <div className="flex min-h-[52px] items-center gap-3 pl-4 pr-2">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[17px] font-semibold">{m.label}</div>
+                  {list.length === 0 && <div className="text-[13px] text-[color:var(--ink-3)]">Noch nichts eingetragen</div>}
+                </div>
+                {list.length > 0 && <span className="num text-[15px] font-semibold text-[color:var(--ink-2)]">{fmt(sum.kcal)} kcal</span>}
+                <button aria-label={`${m.label} hinzufügen`} onClick={() => add('search', m.id)} className="press grid h-9 w-9 place-items-center rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-[color:var(--accent)]">
+                  <Plus size={20} strokeWidth={2.4} />
+                </button>
+              </div>
+              {list.map((e) => (
+                <button key={e.id} onClick={() => setEdit(e)} className="flex w-full items-center gap-3 py-2 pl-8 pr-4 text-left active:bg-[var(--fill)]">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[15px]">{e.name}</div>
+                    <div className="text-[13px] text-[color:var(--ink-3)]">{fmt(e.grams)} g, {fmt(e.protein)} g Protein</div>
+                  </div>
+                  <span className="num shrink-0 text-[15px] text-[color:var(--ink-2)]">{fmt(e.kcal)}</span>
+                </button>
+              ))}
+              {list.length > 0 && <div className="h-2" />}
+            </div>
+          )
+        })}
+      </div>
 
       <WaterCard date={date} />
 

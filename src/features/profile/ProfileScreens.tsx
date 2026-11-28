@@ -1,4 +1,4 @@
-import { Bell, Database, Download, Dumbbell, HeartPulse, Info, Palette, Ruler, Smartphone, Timer, Trash2, Upload, User } from 'lucide-react'
+import { Database, Download, Dumbbell, Info, Palette, Smartphone, Timer, Trash2, Upload, User } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -29,9 +29,10 @@ export function ProfileScreen() {
         </div>
       </div>
       {!standalone && (
-        <Section footer="In Safari auf das Teilen-Symbol tippen und „Zum Home-Bildschirm“ wählen. Danach startet Forge im Vollbild wie eine App und funktioniert offline.">
-          <Row icon={Smartphone} iconColor="var(--color-sky)" title="Als App installieren" />
-        </Section>
+        <div className="mx-4 mt-4 flex gap-3 rounded-[16px] bg-[color-mix(in_srgb,var(--color-sky)_12%,transparent)] p-4">
+          <Smartphone size={22} className="mt-0.5 shrink-0 text-[color:var(--color-sky)]" />
+          <p className="text-[15px] leading-snug">Als App installieren: In Safari auf das Teilen-Symbol tippen und „Zum Home-Bildschirm“ wählen. Dann startet Forge im Vollbild und funktioniert offline.</p>
+        </div>
       )}
       <Section>
         <Row icon={User} iconColor="var(--accent)" title="Persönliche Daten" chevron onClick={() => push({ name: 'editProfile' })} />
@@ -40,13 +41,23 @@ export function ProfileScreen() {
         <Row icon={Palette} iconColor="var(--color-sky)" title="Darstellung" chevron onClick={() => push({ name: 'appearance' })} />
         <Row icon={Database} iconColor="var(--color-sage)" title="Daten und Backup" chevron onClick={() => push({ name: 'data' })} />
       </Section>
-      <Section title="Dein Bedarf" footer="Grundumsatz nach Mifflin-St Jeor, multipliziert mit deinem Aktivitätslevel und angepasst an dein Ziel.">
-        <Row icon={HeartPulse} iconColor="var(--color-danger)" title="Grundumsatz" value={`${bmr(profile)} kcal`} />
-        <Row icon={Bell} iconColor="var(--color-sun)" title="Gesamtumsatz" value={`${tdee(profile)} kcal`} />
-        <Row icon={Ruler} iconColor="var(--color-sky)" title="BMI" value={`${bmi(profile)}`} />
-        <Row title="Tagesziel" value={`${m.kcal} kcal`} />
-        <Row title="Protein, Kohlenhydrate, Fett" value={`${m.protein} / ${m.carbs} / ${m.fat} g`} />
-      </Section>
+      <h2 className="mx-8 mb-1.5 mt-6 text-[13px] font-medium text-[color:var(--ink-2)]">Dein Bedarf</h2>
+      <div className="mx-4 grid grid-cols-2 gap-2.5">
+        {[
+          ['Tagesziel', `${m.kcal}`, 'kcal'],
+          ['Protein', `${m.protein}`, 'g pro Tag'],
+          ['Grundumsatz', `${bmr(profile)}`, 'kcal in Ruhe'],
+          ['Gesamtumsatz', `${tdee(profile)}`, 'kcal mit Alltag'],
+          ['BMI', `${bmi(profile)}`, ''],
+          ['Kohlenh. / Fett', `${m.carbs} / ${m.fat}`, 'g pro Tag'],
+        ].map(([k, v, u]) => (
+          <div key={k} className="rounded-[14px] bg-[var(--surface)] px-4 py-3 shadow-[var(--shadow-soft)]">
+            <div className="text-[13px] text-[color:var(--ink-2)]">{k}</div>
+            <div className="num text-[20px] font-bold leading-tight">{v} <span className="text-[13px] font-medium text-[color:var(--ink-3)]">{u}</span></div>
+          </div>
+        ))}
+      </div>
+      <p className="mx-8 mt-1.5 text-[13px] text-[color:var(--ink-3)]">Berechnet nach Mifflin-St Jeor mit deinem Aktivitätslevel und Ziel. Anpassen unter Ernährung → Ziele.</p>
       <Section footer="Forge ist kostenlos und speichert alles nur auf deinem Gerät. Übungsdaten: free-exercise-db (Public Domain).">
         <Row icon={Info} iconColor="var(--ink-3)" title="Version" value="0.5" chevron onClick={() => push({ name: 'display' })} />
       </Section>
@@ -128,11 +139,6 @@ export function AppearanceScreen() {
       <Section title="Abstände" footer="Falls Zurück-Knopf oder Tab-Leiste auf deinem iPhone zu hoch oder zu tief sitzen. Die Änderung siehst du sofort.">
         <div className="flex min-h-[52px] items-center justify-between border-b border-[color:var(--line)] px-4"><span>Oben</span><Stepper value={s.adjTop ?? 0} step={4} min={-60} max={60} format={(v) => `${v > 0 ? '+' : ''}${v} px`} onChange={(v) => saveSettings({ adjTop: v })} /></div>
         <div className="flex min-h-[52px] items-center justify-between px-4"><span>Tab-Leiste</span><Stepper value={s.adjBottom ?? 0} step={4} min={-60} max={60} format={(v) => `${v > 0 ? '+' : ''}${v} px`} onChange={(v) => saveSettings({ adjBottom: v })} /></div>
-      </Section>
-      <Section title="Einheiten" footer="Gewichte werden intern in kg gespeichert.">
-        <div className="p-3">
-          <Segmented value={s.units} onChange={(v) => saveSettings({ units: v })} options={[{ value: 'kg', label: 'Kilogramm' }, { value: 'lb', label: 'Pfund (bald)' }]} />
-        </div>
       </Section>
     </Screen>
   )

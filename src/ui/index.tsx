@@ -41,7 +41,7 @@ export function Screen({
       <header
         className={cx(
           'pt-safe absolute inset-x-0 top-0 z-20 transition-[background,border-color] duration-200',
-          scrolled ? 'border-b border-[color:var(--line)] bg-[var(--bar)] backdrop-blur-xl backdrop-saturate-150' : 'border-b border-transparent',
+          scrolled ? 'border-b border-[color:var(--line)] bg-[var(--nav-bar)] backdrop-blur-xl backdrop-saturate-150' : 'border-b border-transparent',
         )}
       >
         <div className="relative flex h-11 items-center px-2">

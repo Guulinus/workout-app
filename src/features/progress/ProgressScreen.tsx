@@ -253,6 +253,7 @@ export function ProgressScreen() {
             key={r.exerciseId}
             icon={Trophy}
             iconColor="var(--color-sun)"
+            onClick={() => push({ name: 'exercise', id: r.exerciseId })}
             title={catalog?.get(r.exerciseId)?.title ?? r.exerciseId}
             subtitle={r.e1rm ? `${r.e1rm.reps} × ${r.e1rm.weight} kg, ${fmtDate(r.e1rm.date)}` : r.maxReps ? `${fmtDate(r.maxReps.date)}` : r.maxSeconds ? fmtDate(r.maxSeconds.date) : ''}
             value={<span className="num font-semibold text-[color:var(--ink)]">{r.e1rm ? `${r.e1rm.value} kg` : r.maxReps ? `${r.maxReps.value} Wdh.` : `${r.maxSeconds!.value} s`}</span>}
@@ -363,6 +364,7 @@ export function BadgesScreen() {
 
 export function RecordsScreen() {
   const catalog = useCatalog()
+  const push = useNav((s) => s.push)
   const sessions = useLiveQuery(() => db.sessions.toArray(), [])
   const records = useMemo(() => [...personalRecords(sessions ?? []).values()].filter((r) => r.e1rm || r.maxReps || r.maxSeconds), [sessions])
   const sorted = records.sort((a, b) => (catalog?.get(a.exerciseId)?.title ?? '').localeCompare(catalog?.get(b.exerciseId)?.title ?? '', 'de'))
@@ -372,6 +374,8 @@ export function RecordsScreen() {
         {sorted.map((r) => (
           <Row
             key={r.exerciseId}
+            chevron
+            onClick={() => push({ name: 'exercise', id: r.exerciseId })}
             title={catalog?.get(r.exerciseId)?.title ?? r.exerciseId}
             subtitle={r.e1rm ? `${r.e1rm.reps} × ${r.e1rm.weight} kg am ${fmtDate(r.e1rm.date)}` : r.maxReps ? `am ${fmtDate(r.maxReps.date)}` : r.maxSeconds ? `am ${fmtDate(r.maxSeconds.date)}` : ''}
             value={<span className="num font-semibold text-[color:var(--ink)]">{r.e1rm ? `${r.e1rm.value} kg` : r.maxReps ? `${r.maxReps.value} Wdh.` : `${r.maxSeconds!.value} s`}</span>}
