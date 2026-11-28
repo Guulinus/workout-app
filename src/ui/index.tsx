@@ -1,6 +1,7 @@
 import { AnimatePresence, motion, useDragControls } from 'motion/react'
 import { ChevronLeft, ChevronRight, Minus, Plus, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useNav } from '@/app/nav'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
@@ -263,9 +264,18 @@ export function TextField({ value, onChange, placeholder, type = 'text', inputMo
 // ---------------------------------------------------------------------------
 // Bottom sheet
 // ---------------------------------------------------------------------------
+/**
+ * Renders on top of everything (directly in <body>). Screens are transformed and
+ * have their own stacking order, so overlays inside them could end up under the tab bar.
+ */
+export function Portal({ children }: { children: ReactNode }) {
+  return createPortal(children, document.body)
+}
+
 export function Sheet({ open, onClose, children, title }: { open: boolean; onClose: () => void; children: ReactNode; title?: string }) {
   const controls = useDragControls()
   return (
+    <Portal>
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-50">
@@ -294,6 +304,7 @@ export function Sheet({ open, onClose, children, title }: { open: boolean; onClo
         </div>
       )}
     </AnimatePresence>
+    </Portal>
   )
 }
 

@@ -103,7 +103,14 @@ export function applySafeAreaFallback() {
   if (top < 20) root.setProperty('--safe-top-min', screen.height >= 852 ? '59px' : '47px')
   // room for the iOS 26 status bar blur
   root.setProperty('--safe-top-extra', '14px')
-  // viewport already stops above the home indicator → do not add the inset again
-  const short = screen.height - window.innerHeight
-  if (short >= 20 && probe('bottom') > 0) root.setProperty('--safe-bottom', '0px')
+  // iOS 26 bug: with the translucent status bar the window is shorter than the
+  // screen by about the status bar height, leaving a black band at the bottom.
+  // Extend all full-screen layers by the missing height (only in portrait).
+  const fixGap = () => {
+    const portrait = window.innerHeight > window.innerWidth
+    const gap = portrait ? Math.max(0, Math.round(screen.height - window.innerHeight)) : 0
+    root.setProperty('--vh-gap', gap >= 20 && gap <= 80 ? `${gap}px` : '0px')
+  }
+  fixGap()
+  window.addEventListener('resize', fixGap)
 }

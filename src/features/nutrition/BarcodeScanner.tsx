@@ -1,7 +1,7 @@
 import { Flashlight, Keyboard, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { beep, keepAwake } from '@/lib/device'
-import { cx } from '@/ui'
+import { Portal, cx } from '@/ui'
 
 const BASE = import.meta.env.BASE_URL
 
@@ -109,6 +109,7 @@ export function BarcodeScanner({ onCode, onClose }: { onCode: (code: string) => 
   }
 
   return (
+    <Portal>
     <div className="fixed inset-0 z-[70] bg-black text-white">
       <video ref={videoRef} playsInline muted autoPlay className="absolute inset-0 h-full w-full object-cover" />
       <div className="pointer-events-none absolute inset-0 grid place-items-center">
@@ -145,5 +146,6 @@ export function BarcodeScanner({ onCode, onClose }: { onCode: (code: string) => 
         )}
       </div>
     </div>
+    </Portal>
   )
 }

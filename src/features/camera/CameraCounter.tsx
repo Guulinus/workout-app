@@ -6,7 +6,7 @@ import { db } from '@/db/db'
 import { beep, keepAwake, speak, unlockAudio } from '@/lib/device'
 import { uid } from '@/lib/id'
 import type { Exercise } from '@/lib/types'
-import { cx } from '@/ui'
+import { Portal, cx } from '@/ui'
 import { ISSUES, createAnalyzer, setupHint, type Analyzer, type Output, type PushupMode } from './analyzers'
 import { getFace, getPose, luminance } from './engine'
 import { BONES, type Landmark } from './geometry'
@@ -307,6 +307,7 @@ export function CameraCounter({
   const mirror = facing === 'user'
 
   return (
+    <Portal>
     <motion.div className="fixed inset-0 z-[70] bg-black text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
       <video ref={videoRef} playsInline muted autoPlay className={cx('absolute inset-0 h-full w-full object-cover', mirror && '-scale-x-100')} />
       <canvas ref={canvasRef} className={cx('absolute inset-0 h-full w-full object-cover', mirror && '-scale-x-100')} />
@@ -385,5 +386,6 @@ export function CameraCounter({
         ) : null}
       </div>
     </motion.div>
+    </Portal>
   )
 }
