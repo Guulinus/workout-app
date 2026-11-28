@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { motion } from 'motion/react'
-import { AlertTriangle, Barcode, CalendarRange, Camera, ChevronLeft, ChevronRight, Droplet, Heart, ImagePlus, Loader2, Minus, Plus, Search, ShoppingCart, Sparkles, Target, Trash2, X, Zap } from 'lucide-react'
+import { AlertTriangle, Barcode, BookOpen, CalendarRange, Camera, ChevronLeft, ChevronRight, Droplet, Heart, ImagePlus, Loader2, Minus, Plus, Search, ShoppingCart, Sparkles, Target, Trash2, X, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -56,7 +56,7 @@ export function useDayTotals(date: string) {
 }
 
 /** Save a food locally (so it shows up under "Zuletzt") and keep its favourite flag. */
-async function rememberFood(food: Food) {
+export async function rememberFood(food: Food) {
   const existing = await db.foods.get(food.id)
   await db.foods.put({ ...food, favorite: existing?.favorite ?? food.favorite ?? 0, lastUsed: Date.now() })
 }
@@ -182,8 +182,9 @@ export function NutritionScreen() {
       <WaterCard date={date} />
 
       <Section title="Planen">
-        <Row icon={CalendarRange} iconColor="var(--color-plum)" title="Essensplan und Rezepte" right={<span className="shrink-0 rounded-full bg-[var(--fill)] px-2.5 py-1 text-[12px] font-semibold text-[color:var(--ink-2)]">Bald</span>} />
-        <Row icon={ShoppingCart} iconColor="var(--color-sun)" title="Einkaufsliste" right={<span className="shrink-0 rounded-full bg-[var(--fill)] px-2.5 py-1 text-[12px] font-semibold text-[color:var(--ink-2)]">Bald</span>} />
+        <Row icon={CalendarRange} iconColor="var(--color-plum)" title="Wochenplan" subtitle="Automatisch passend zu deinen Zielen" chevron onClick={() => push({ name: 'mealPlan' })} />
+        <Row icon={BookOpen} iconColor="var(--color-ember)" title="Rezepte" chevron onClick={() => push({ name: 'recipes' })} />
+        <Row icon={ShoppingCart} iconColor="var(--color-sun)" title="Einkaufsliste" chevron onClick={() => push({ name: 'shopping' })} />
       </Section>
 
       <EntrySheet entry={edit} onClose={() => setEdit(null)} />

@@ -48,7 +48,7 @@ export function ProfileScreen() {
         <Row title="Protein, Kohlenhydrate, Fett" value={`${m.protein} / ${m.carbs} / ${m.fat} g`} />
       </Section>
       <Section footer="Forge ist kostenlos und speichert alles nur auf deinem Gerät. Übungsdaten: free-exercise-db (Public Domain).">
-        <Row icon={Info} iconColor="var(--ink-3)" title="Version" value="0.3" chevron onClick={() => push({ name: 'display' })} />
+        <Row icon={Info} iconColor="var(--ink-3)" title="Version" value="0.4" chevron onClick={() => push({ name: 'display' })} />
       </Section>
     </Screen>
   )

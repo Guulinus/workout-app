@@ -10,6 +10,7 @@ import { ExerciseDetail } from '@/features/exercises/ExerciseDetail'
 import { WorkoutPlayer } from '@/features/workout/WorkoutPlayer'
 import { ProgressScreen } from '@/features/progress/ProgressScreen'
 import { AddFoodScreen, FoodScreen, NutritionGoalsScreen, NutritionScreen } from '@/features/nutrition/NutritionScreens'
+import { MealPlanScreen, RecipeEditScreen, RecipeScreen, RecipesScreen, ShoppingScreen } from '@/features/mealplan/MealPlanScreens'
 import { AppearanceScreen, DataScreen, DisplayInfoScreen, EditProfileScreen, EquipmentScreen, ProfileScreen, TrainingSettingsScreen } from '@/features/profile/ProfileScreens'
 import { useWorkout } from '@/features/workout/workoutStore'
 import { cx } from '@/ui'
@@ -73,6 +74,16 @@ function RouteView({ route, tab }: { route: Route; tab: Tab }) {
       return <FoodScreen food={route.food} meal={route.meal} date={route.date} entryId={route.entryId} grams={route.grams} />
     case 'nutritionGoals':
       return <NutritionGoalsScreen />
+    case 'mealPlan':
+      return <MealPlanScreen />
+    case 'recipes':
+      return <RecipesScreen pick={route.pick} />
+    case 'recipe':
+      return <RecipeScreen id={route.id} pick={route.pick} />
+    case 'recipeEdit':
+      return <RecipeEditScreen id={route.id} copyOf={route.copyOf} />
+    case 'shopping':
+      return <ShoppingScreen />
   }
 }
 

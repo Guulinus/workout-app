@@ -1,6 +1,6 @@
 import { db } from './db'
 
-const TABLES = ['profile', 'settings', 'plans', 'sessions', 'weights', 'readiness', 'customExercises', 'foods', 'foodLog', 'water'] as const
+const TABLES = ['profile', 'settings', 'plans', 'sessions', 'weights', 'readiness', 'customExercises', 'foods', 'foodLog', 'water', 'recipes', 'mealPlan', 'shopping'] as const
 
 export interface Backup {
   app: 'forge'

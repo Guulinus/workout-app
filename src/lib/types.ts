@@ -276,3 +276,51 @@ export interface WaterDay {
   date: string
   ml: number
 }
+
+// ---------- Recipes & meal plan ----------
+export type ShopCategory = 'produce' | 'meat' | 'dairy' | 'grains' | 'pantry' | 'frozen' | 'other'
+export type RecipeTag = 'vegetarian' | 'vegan' | 'highprotein' | 'quick' | 'lowcarb'
+
+export interface Ingredient {
+  /** key of the ingredient (shopping list groups by it) */
+  key: string
+  name: string
+  grams: number
+  per100: Nutrients
+  category: ShopCategory
+  /** weight of one piece, to show "3 Stück" in the shopping list */
+  pieceG?: number
+}
+
+export interface Recipe {
+  id: string
+  name: string
+  servings: number
+  minutes: number
+  meals: Meal[]
+  tags: RecipeTag[]
+  ingredients: Ingredient[]
+  steps: string[]
+  custom?: boolean
+  favorite?: 0 | 1
+}
+
+export interface PlanItem {
+  id: string
+  date: string
+  meal: Meal
+  recipeId: string
+  servings: number
+  logged?: boolean
+}
+
+export interface ShoppingItem {
+  id: string
+  key: string
+  name: string
+  grams?: number
+  pieceG?: number
+  category: ShopCategory
+  checked: 0 | 1
+  manual?: boolean
+}
