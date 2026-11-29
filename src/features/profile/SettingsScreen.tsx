@@ -15,9 +15,10 @@ export const TODAY_CARDS: { id: TodayCard; label: string }[] = [
   { id: 'nutrition', label: 'Ernährung heute' },
   { id: 'badges', label: 'Nächstes Abzeichen' },
   { id: 'challenge', label: 'Herausforderung' },
+  { id: 'skill', label: 'Skill heute' },
   { id: 'readiness', label: 'Wie fühlst du dich?' },
 ]
-export const DEFAULT_TODAY: TodayCard[] = ['next', 'rank', 'challenge', 'rings', 'readiness']
+export const DEFAULT_TODAY: TodayCard[] = ['next', 'skill', 'rank', 'rings', 'challenge']
 
 function SwitchRow({ label, sub, checked, onChange }: { label: string; sub?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (

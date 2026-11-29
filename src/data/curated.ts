@@ -1,4 +1,5 @@
 import type { Equipment, Limitation, LoadType, Pattern, RawExercise } from '@/lib/types'
+import { SKILL_EXERCISES } from './skills'
 
 /**
  * Curated overlay for the free-exercise-db data: German names, movement patterns,
@@ -262,6 +263,11 @@ export const CURATED: Record<string, Curated> = {
   Standing_Hip_Circles: { de: 'Hüftkreisen', pattern: 'mobility', load: 'time' },
 }
 
+// Skill drills (handstand, front lever …): pattern "skill", so the plan generator never picks them.
+for (const x of SKILL_EXERCISES) {
+  CURATED[x.id] = { de: x.de, pattern: 'skill', load: x.load, requires: x.requires ?? [], steps: x.steps, mistakes: x.mistakes }
+}
+
 /** Exercises that are not in free-exercise-db. They have no photos (yet). */
 export const CUSTOM_BASE: RawExercise[] = [
   ['custom_wall_pushup', 'Wall Push-Up', 'beginner', 'chest', ['triceps', 'shoulders']],
@@ -285,6 +291,7 @@ export const CUSTOM_BASE: RawExercise[] = [
   ['custom_jumping_jack', 'Jumping Jack', 'beginner', 'calves', ['shoulders']],
   ['custom_high_knees', 'High Knees', 'beginner', 'quadriceps', ['abdominals']],
   ['custom_squat_hold_march', 'Fast Feet (low impact)', 'beginner', 'quadriceps', ['calves']],
+  ...SKILL_EXERCISES.map((x) => [x.id, x.en, x.level, x.primary, x.secondary] as const),
 ].map(([id, name, level, primary, secondary]) => ({
   id: id as string,
   name: name as string,

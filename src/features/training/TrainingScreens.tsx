@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ArrowLeftRight, Calculator, CalendarDays, Dumbbell, History, Info, ListPlus, Play, Plus, RefreshCw, Settings2, ShieldCheck, Timer, Trash2, Zap } from 'lucide-react'
+import { ArrowLeftRight, CalendarDays, PersonStanding, Dumbbell, History, Info, ListPlus, Play, Plus, RefreshCw, Settings2, ShieldCheck, Timer, Trash2, Zap } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useActivePlan, useCatalog, useProfile } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -66,19 +66,19 @@ export function TrainingScreen() {
       ) : (
         <Empty icon={CalendarDays} title="Noch kein Plan" text="Erstelle einen Plan in den Plan-Einstellungen." action={<Button size="md" onClick={() => push({ name: 'planSettings' })}>Plan erstellen</Button>} />
       )}
-      <div className="mx-4 mt-3">
-        <Button variant="tinted" className="w-full" icon={Zap} onClick={() => openWorkout({ free: true })}>Freies Training</Button>
-      </div>
-      <h2 className="mx-8 mb-1.5 mt-6 text-[13px] font-medium text-[color:var(--ink-2)]">Werkzeuge</h2>
+      <button onClick={() => openWorkout({ free: true })} className="press mx-auto mt-3 flex items-center gap-1.5 px-3 py-1.5 text-[15px] font-medium text-[color:var(--accent)]">
+        <Zap size={16} /> Freies Training starten
+      </button>
+      <h2 className="mx-8 mb-1.5 mt-5 text-[13px] font-medium text-[color:var(--ink-2)]">Mehr</h2>
       <div className="mx-4 grid grid-cols-2 gap-2.5">
         {([
+          [PersonStanding, 'Skills', 'Handstand, Muscle-up …', 'var(--accent)', () => push({ name: 'skills' })],
           [Dumbbell, 'Übungen', catalog ? `${catalog.size} mit Anleitung` : 'Bibliothek', 'var(--color-ember)', () => push({ name: 'library' })],
           [History, 'Verlauf', 'Alle Trainings', 'var(--color-plum)', () => push({ name: 'history' })],
-          [Timer, 'Timer', 'HIIT, Tabata, EMOM', 'var(--color-danger)', () => push({ name: 'timer' })],
-          [Calculator, 'Rechner', '1RM, Scheiben', 'var(--color-sky)', () => push({ name: 'tools' })],
+          [Timer, 'Timer und Rechner', 'HIIT, 1RM, Scheiben', 'var(--color-sky)', () => push({ name: 'timer' })],
         ] as const).map(([Icon, title, sub, color, go]) => (
           <button key={title} onClick={() => { haptic(); go() }} className="press flex flex-col items-start gap-3 rounded-[18px] bg-[var(--surface)] p-4 text-left shadow-[var(--shadow-soft)]">
-            <span className="grid h-10 w-10 place-items-center rounded-[12px]" style={{ background: `color-mix(in srgb, ${color} 16%, transparent)`, color }}><Icon size={21} /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-[12px]" style={{ background: `color-mix(in srgb, ${color} 16%, transparent)`, color }}><Icon size={21} className={Icon === PersonStanding ? 'rotate-180' : ''} /></span>
             <span>
               <span className="block text-[16px] font-semibold">{title}</span>
               <span className="block text-[13px] text-[color:var(--ink-3)]">{sub}</span>

@@ -1,3 +1,4 @@
+import { SkillScreen, SkillsScreen } from '@/features/skills/SkillScreens'
 import { ChallengesScreen } from '@/features/progress/ChallengeViews'
 import { AnimatePresence, motion, useDragControls } from 'motion/react'
 import { Apple, Dumbbell, LineChart, Sun, UserRound, type LucideIcon } from 'lucide-react'
@@ -95,6 +96,10 @@ function RouteView({ route, tab }: { route: Route; tab: Tab }) {
       return <BadgesScreen />
     case 'challenges':
       return <ChallengesScreen />
+    case 'skills':
+      return <SkillsScreen />
+    case 'skill':
+      return <SkillScreen id={route.id} />
     case 'records':
       return <RecordsScreen />
     case 'photos':

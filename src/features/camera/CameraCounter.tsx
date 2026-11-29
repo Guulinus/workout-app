@@ -19,7 +19,7 @@ export interface CameraResult {
   proofId: string
 }
 
-type Phase = 'setup' | 'countdown' | 'live'
+type Phase = 'setup' | 'countdown' | 'live' | 'rest'
 
 interface Snap {
   t: number
@@ -58,13 +58,22 @@ export function CameraCounter({
   sessionId,
   onDone,
   onClose,
+  sets = 1,
+  restSec = 90,
+  onSet,
 }: {
   ex: Exercise
   /** target reps, or seconds for holds */
   target: number
   sessionId?: string
+  /** called with the last set */
   onDone: (r: CameraResult) => void
   onClose: () => void
+  /** how many sets in a row (the camera keeps running, with a rest in between) */
+  sets?: number
+  restSec?: number
+  /** called for every set except the last one */
+  onSet?: (r: CameraResult, index: number) => void
 }) {
   const settings = useSettings()
   const cfg = useRef(settings)
@@ -88,6 +97,13 @@ export function CameraCounter({
   const [repScores, setRepScores] = useState<number[]>([])
   const [countdown, setCountdown] = useState(3)
   const [saving, setSaving] = useState(false)
+  const [setIdx, setSetIdx] = useState(0)
+  const [restEnd, setRestEnd] = useState(0)
+  const [restLeft, setRestLeft] = useState(0)
+  const lastRepAt = useRef(0)
+  const liveSince = useRef(0)
+  const autoEnding = useRef(false)
+  const finishRef = useRef<() => void>(() => {})
   // coloured flash of the frame per rep (green = clean, yellow = ok, red = form issue)
   const [flash, setFlash] = useState<{ key: number; color: string } | null>(null)
 
@@ -242,6 +258,7 @@ export function CameraCounter({
             proofRef.current.pop()
           }
           if (o.rep) {
+            lastRepAt.current = now
             const n = a.count
             setCount(n)
             setRepScores((s) => [...s, o.rep!.score])
@@ -256,6 +273,15 @@ export function CameraCounter({
             if (n === target) {
               beep(990, 300, cfg.current.sounds)
               setTimeout(() => speak('Ziel erreicht', cfg.current.voice), 500)
+            }
+          }
+          // set is over: target reached and a short pause, or a long pause after some reps
+          if (!autoEnding.current && sets > 1) {
+            const n = a.kind === 'hold' ? a.seconds : a.count
+            const idle = now - (lastRepAt.current || liveSince.current)
+            if ((a.kind === 'hold' && n >= target) || (a.kind === 'reps' && n >= target && idle > 2500) || (a.kind === 'reps' && n > 0 && idle > 12000)) {
+              autoEnding.current = true
+              finishRef.current()
             }
           }
           if (a.kind === 'hold') {
@@ -291,6 +317,8 @@ export function CameraCounter({
     setCount(0)
     setSeconds(0)
     setRepScores([])
+    lastRepAt.current = 0
+    autoEnding.current = false
     setPhase('countdown')
     phaseRef.current = 'countdown'
     setCountdown(3)
@@ -307,6 +335,7 @@ export function CameraCounter({
         speak('Los', settings.voice)
         setPhase('live')
         phaseRef.current = 'live'
+        liveSince.current = performance.now()
       }
     }, 1000)
   }
@@ -323,8 +352,44 @@ export function CameraCounter({
     const images = (await Promise.all(pick.map((p) => p.blob))).filter((b): b is Blob => !!b)
     const id = uid()
     await db.proofs.put({ id, sessionId, exerciseId: ex.id, createdAt: Date.now(), reps: s.reps, seconds: s.seconds, formScore: s.score, issues: s.issues, repTimes: repTimes.current, images })
-    onDone({ reps: s.reps, seconds: s.seconds, formScore: s.score, proofId: id })
+    const result = { reps: s.reps, seconds: s.seconds, formScore: s.score, proofId: id }
+    if (setIdx + 1 >= sets) {
+      onDone(result)
+      return
+    }
+    // more sets: rest right here, the camera keeps running
+    onSet?.(result, setIdx)
+    beep(990, 250, cfg.current.sounds)
+    speak(`Satz ${setIdx + 1} geschafft. ${restSec} Sekunden Pause.`, cfg.current.voice)
+    setSetIdx(setIdx + 1)
+    setRestEnd(Date.now() + restSec * 1000)
+    setRestLeft(restSec)
+    setPhase('rest')
+    phaseRef.current = 'rest'
+    setSaving(false)
   }
+  finishRef.current = () => void finish()
+
+  // ---------- rest between sets ----------
+  useEffect(() => {
+    if (phase !== 'rest') return
+    let warned = false
+    const t = setInterval(() => {
+      const left = Math.ceil((restEnd - Date.now()) / 1000)
+      setRestLeft(Math.max(0, left))
+      if (left === 5 && !warned) {
+        warned = true
+        speak('Gleich geht es weiter. In Position.', cfg.current.voice)
+      }
+      if (left <= 0) {
+        clearInterval(t)
+        start()
+      }
+    }, 250)
+    return () => clearInterval(t)
+    // start is stable enough for this purpose (it only reads refs and setters)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, restEnd])
 
   const value = hold ? Math.floor(seconds) : count
   const done = phase === 'live' && value > 0
@@ -364,7 +429,7 @@ export function CameraCounter({
           <motion.div key={value} initial={{ scale: 1.25 }} animate={{ scale: 1 }} transition={{ type: 'spring', damping: 14, stiffness: 400 }} className="num text-[112px] font-bold leading-none drop-shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
             {value}
           </motion.div>
-          <div className="num -mt-1 text-[17px] font-semibold opacity-80">{hold ? `von ${target} Sek.` : `von ${target}`}</div>
+          <div className="num -mt-1 text-[17px] font-semibold opacity-80">{hold ? `von ${target} Sek.` : `von ${target}`}{sets > 1 ? `, Satz ${setIdx + 1} von ${sets}` : ''}</div>
           {repScores.length > 0 && (
             <div className="mt-3 flex max-w-[80%] flex-wrap justify-center gap-1.5">
               {repScores.map((s, i) => (
@@ -374,6 +439,29 @@ export function CameraCounter({
           )}
         </div>
       )}
+
+      {/* rest between sets */}
+      <AnimatePresence>
+        {phase === 'rest' && (
+          <motion.div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/70 backdrop-blur-md" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <div className="text-[17px] font-semibold text-white/70">Pause</div>
+            <div className="relative mt-3 grid h-[210px] w-[210px] place-items-center">
+              <svg viewBox="0 0 100 100" className="absolute inset-0 -rotate-90">
+                <circle cx="50" cy="50" r="45" fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="6" />
+                <circle cx="50" cy="50" r="45" fill="none" stroke={accent} strokeWidth="6" strokeLinecap="round" strokeDasharray={2 * Math.PI * 45} strokeDashoffset={2 * Math.PI * 45 * (1 - restLeft / Math.max(1, restSec))} style={{ transition: 'stroke-dashoffset 250ms linear' }} />
+              </svg>
+              <span className="num text-[76px] font-bold leading-none">{restLeft}</span>
+            </div>
+            <div className="mt-4 text-[19px] font-semibold">Als Nächstes: Satz {setIdx + 1} von {sets}</div>
+            <div className="mt-1 text-[15px] text-white/70">{hold ? `${target} Sekunden` : `${target} Wiederholungen`}. Bleib einfach in Position.</div>
+            <div className="mt-8 flex gap-3">
+              <button onClick={() => setRestEnd((e) => e - 15000)} className="press num h-12 rounded-full bg-white/15 px-5 text-[16px] font-semibold">−15</button>
+              <button onClick={() => setRestEnd((e) => e + 15000)} className="press num h-12 rounded-full bg-white/15 px-5 text-[16px] font-semibold">+15</button>
+              <button onClick={() => setRestEnd(Date.now())} className="press h-12 rounded-full bg-white px-6 text-[16px] font-semibold text-black">Los geht's</button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* countdown */}
       <AnimatePresence>
@@ -416,9 +504,9 @@ export function CameraCounter({
               )}
             </AnimatePresence>
             <button onClick={finish} disabled={!done || saving} className="press flex h-[56px] w-full items-center justify-center gap-2 rounded-[16px] bg-white text-[17px] font-semibold text-black disabled:opacity-40">
-              {done ? <><Check size={22} strokeWidth={3} /> Fertig, {hold ? `${value} Sek.` : `${value} Wdh.`} übernehmen</> : 'Warte auf die erste Wiederholung'}
+              {done ? <><Check size={22} strokeWidth={3} /> {setIdx + 1 < sets ? 'Satz fertig' : 'Fertig'}, {hold ? `${value} Sek.` : `${value} Wdh.`}</> : 'Warte auf die erste Wiederholung'}
             </button>
-            <p className="flex items-center justify-center gap-1.5 text-[12px] text-white/60"><ShieldCheck size={14} /> Bilder bleiben auf deinem Gerät</p>
+            <p className="flex items-center justify-center gap-1.5 text-[12px] text-white/60"><ShieldCheck size={14} /> {sets > 1 ? 'Der Satz endet automatisch, danach startet die Pause' : 'Bilder bleiben auf deinem Gerät'}</p>
           </div>
         ) : null}
       </div>

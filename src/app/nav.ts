@@ -28,6 +28,8 @@ export type Route =
   | { name: 'shopping' }
   | { name: 'badges' }
   | { name: 'challenges' }
+  | { name: 'skills' }
+  | { name: 'skill'; id: string }
   | { name: 'records' }
   | { name: 'photos' }
   | { name: 'timer' }
@@ -54,8 +56,8 @@ interface NavState {
   pop: () => void
   popToRoot: () => void
   /** Workout player is a full-screen layer over everything */
-  workout: { dayId?: string; free?: boolean } | null
-  openWorkout: (w: { dayId?: string; free?: boolean }) => void
+  workout: { dayId?: string; free?: boolean; skill?: string } | null
+  openWorkout: (w: { dayId?: string; free?: boolean; skill?: string }) => void
   closeWorkout: () => void
 }
 

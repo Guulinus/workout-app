@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ArrowDownRight, ArrowUpRight, Award, Camera, ChevronLeft, ChevronRight, Lock, Medal, Minus, Ruler, Trash2, Trophy } from 'lucide-react'
+import { Apple, ArrowDownRight, ArrowUpRight, Camera, Dumbbell, Flame, Star, ChevronLeft, ChevronRight, Lock, Medal, Minus, Ruler, Trash2, Trophy } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCatalog, useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -11,7 +11,10 @@ import { startOfWeek } from '@/features/today/TodayScreen'
 import { Button, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, cx } from '@/ui'
 import { BodyMap, REGION_DE } from './BodyMap'
 import { ChallengeSection } from './ChallengeViews'
+import { RankCard } from './RankViews'
 import { toast } from '@/ui/feedback'
+import { computeRanks, tierOf } from './ranks'
+import { levelFromXp, totalXp } from './xp'
 import { computeBadges, muscleLoad, personalRecords, weekSummary, type Badge, type Region } from './stats'
 
 /** Exponentially smoothed trend, like a 10-day moving average but responsive. */
@@ -53,22 +56,59 @@ export function useBadges(): Badge[] {
   const profile = useProfile()
   const settings = useSettings()
   const t = useTargets()
-  const { sessions, food, water } = useAllData()
-  return useMemo(
-    () => (catalog ? computeBadges({ sessions, catalog, food, water, waterGoal: settings.waterGoalMl, proteinGoal: t.protein, daysPerWeek: profile?.daysPerWeek ?? 3 }) : []),
-    [catalog, sessions, food, water, settings.waterGoalMl, t.protein, profile?.daysPerWeek],
-  )
+  const { sessions, food, water, ready } = useAllData()
+  const badges = useMemo(() => {
+    if (!catalog) return []
+    const level = levelFromXp(totalXp(sessions)).level
+    const rankIndex = profile ? tierOf(computeRanks(sessions, catalog, profile).overall).index : 0
+    const skills = settings.skills ?? []
+    return computeBadges({
+      sessions, catalog, food, water, waterGoal: settings.waterGoalMl, proteinGoal: t.protein, daysPerWeek: profile?.daysPerWeek ?? 3,
+      level, rankIndex,
+      skillStages: skills.reduce((a, s) => a + s.stage, 0),
+      skillsMastered: skills.filter((s) => s.done).length,
+      challengesDone: settings.challengesDone?.length ?? 0,
+    })
+  }, [catalog, sessions, food, water, settings.waterGoalMl, settings.skills, settings.challengesDone, t.protein, profile])
+
+  // tell once about newly unlocked badges
+  const unlocked = badges.filter((b) => b.unlocked).map((b) => b.id).join()
+  useEffect(() => {
+    if (!ready || !catalog || !unlocked) return
+    const key = 'forge-badges-seen'
+    const seenRaw = localStorage.getItem(key)
+    const ids = unlocked.split(',')
+    if (seenRaw !== null) {
+      const seen = new Set(seenRaw.split(','))
+      const fresh = badges.filter((b) => b.unlocked && !seen.has(b.id))
+      for (const b of fresh.slice(0, 3)) toast(`Neues Abzeichen: ${b.title}`)
+    }
+    localStorage.setItem(key, ids.join(','))
+  }, [unlocked, ready, catalog])
+  return badges
 }
 
-function BadgeTile({ b, small }: { b: Badge; small?: boolean }) {
-  const color = { training: 'var(--color-ember)', consistency: 'var(--color-sky)', strength: 'var(--color-plum)', nutrition: 'var(--color-sage)' }[b.group]
+const MEDAL = { 1: '#c27a4a', 2: '#b8c2cc', 3: '#f2c14e' } as const
+const BADGE_ICON = { training: Dumbbell, consistency: Flame, strength: Trophy, nutrition: Apple, progress: Star } as const
+
+/** A medal: bronze, silver or gold metal with the badge's icon. Locked ones show the progress ring. */
+export function BadgeTile({ b, small }: { b: Badge; small?: boolean }) {
+  const metal = MEDAL[b.tier]
+  const Icon = BADGE_ICON[b.group]
   return (
     <div className={cx('flex flex-col items-center text-center', small ? 'w-[84px] shrink-0' : '')}>
-      <div className="relative grid h-16 w-16 place-items-center rounded-full" style={{ background: b.unlocked ? `color-mix(in srgb, ${color} 18%, transparent)` : 'var(--fill)', color: b.unlocked ? color : 'var(--ink-3)' }}>
-        {b.unlocked ? <Award size={30} strokeWidth={2} /> : <Lock size={22} />}
+      <div
+        className="relative grid h-16 w-16 place-items-center rounded-full"
+        style={
+          b.unlocked
+            ? { background: `radial-gradient(circle at 32% 28%, color-mix(in srgb, ${metal} 40%, white), ${metal} 55%, color-mix(in srgb, ${metal} 60%, black))`, boxShadow: `0 4px 14px color-mix(in srgb, ${metal} 45%, transparent), inset 0 0 0 3px rgba(255,255,255,0.35)` }
+            : { background: 'var(--fill)', color: 'var(--ink-3)' }
+        }
+      >
+        {b.unlocked ? <Icon size={28} strokeWidth={2.2} className="text-black/60" /> : <Lock size={20} />}
         {!b.unlocked && b.progress > 0 && (
           <svg viewBox="0 0 64 64" className="absolute inset-0 -rotate-90" aria-hidden>
-            <circle cx="32" cy="32" r="30" fill="none" stroke={color} strokeWidth="3" strokeDasharray={`${b.progress * 188.5} 188.5`} strokeLinecap="round" />
+            <circle cx="32" cy="32" r="30" fill="none" stroke={metal} strokeWidth="3" strokeDasharray={`${b.progress * 188.5} 188.5`} strokeLinecap="round" />
           </svg>
         )}
       </div>
@@ -169,6 +209,7 @@ export function ProgressScreen() {
   const photos = useLiveQuery(() => db.photos.orderBy('date').reverse().toArray(), [])
   const badges = useBadges()
   const [range, setRange] = useState<7 | 30>(7)
+  const [view, setView] = useState<'overview' | 'body'>('overview')
   const [kg, setKg] = useState<number | null>(null)
   const [measureOpen, setMeasureOpen] = useState(false)
   const [m, setM] = useState<Record<string, string>>({})
@@ -214,6 +255,12 @@ export function ProgressScreen() {
 
   return (
     <Screen title="Fortschritt">
+      <div className="mx-4 mb-1 mt-1">
+        <Segmented value={view} onChange={setView} options={[{ value: 'overview', label: 'Übersicht' }, { value: 'body', label: 'Körper' }]} />
+      </div>
+      {view === 'overview' ? (
+        <>
+      <RankCard />
       <div className="mx-4 mt-2 grid grid-cols-2 gap-2.5">
         {[
           [stats.count, 'Trainings'],
@@ -271,6 +318,9 @@ export function ProgressScreen() {
         <MonthCalendar days={trainedDays} />
       </Section>
 
+        </>
+      ) : (
+        <>
       <Section title="Körpergewicht" footer="Die Linie zeigt den geglätteten Trend. Tägliche Schwankungen durch Wasser und Essen fallen so weniger ins Gewicht.">
         <div className="flex items-end justify-between px-4 pt-4">
           <div>
@@ -346,6 +396,8 @@ export function ProgressScreen() {
           </Button>
         </div>
       </Sheet>
+        </>
+      )}
     </Screen>
   )
 }
@@ -353,10 +405,10 @@ export function ProgressScreen() {
 // ---------------------------------------------------------------------------
 export function BadgesScreen() {
   const badges = useBadges()
-  const groups: [Badge['group'], string][] = [['training', 'Training'], ['consistency', 'Regelmässigkeit'], ['strength', 'Kraft'], ['nutrition', 'Ernährung']]
+  const groups: [Badge['group'], string][] = [['progress', 'Level, Rang und Skills'], ['training', 'Training'], ['consistency', 'Regelmässigkeit'], ['strength', 'Kraft'], ['nutrition', 'Ernährung']]
   return (
     <Screen title="Abzeichen" back="Fortschritt">
-      <p className="px-5 text-[15px] text-[color:var(--ink-2)]">{badges.filter((b) => b.unlocked).length} von {badges.length} freigeschaltet. Der Ring zeigt, wie nah du am nächsten bist.</p>
+      <p className="px-5 text-[15px] text-[color:var(--ink-2)]">{badges.filter((b) => b.unlocked).length} von {badges.length} freigeschaltet. Bronze, Silber und Gold zeigen, wie schwer ein Abzeichen ist. Der Ring zeigt, wie nah du dran bist.</p>
       {groups.map(([g, label]) => (
         <Section key={g} title={label}>
           <div className="grid grid-cols-3 gap-x-2 gap-y-5 px-3 py-5">

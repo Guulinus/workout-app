@@ -137,7 +137,9 @@ export interface Badge {
   /** 0..1 */
   progress: number
   unlocked: boolean
-  group: 'training' | 'consistency' | 'strength' | 'nutrition'
+  group: 'training' | 'consistency' | 'strength' | 'nutrition' | 'progress'
+  /** 1 = bronze, 2 = silver, 3 = gold */
+  tier: 1 | 2 | 3
 }
 
 export interface BadgeInput {
@@ -149,6 +151,12 @@ export interface BadgeInput {
   proteinGoal: number
   daysPerWeek: number
   now?: number
+  /** level, rank and skill/challenge progress (optional) */
+  level?: number
+  rankIndex?: number
+  skillStages?: number
+  skillsMastered?: number
+  challengesDone?: number
 }
 
 const WEEK = 7 * 86400000
@@ -207,38 +215,92 @@ export function computeBadges(i: BadgeInput): Badge[] {
   const proteinByDay = new Map<string, number>()
   for (const f of i.food) proteinByDay.set(f.date, (proteinByDay.get(f.date) ?? 0) + f.protein)
   const proteinDays = maxConsecutiveDays([...proteinByDay.entries()].filter(([, p]) => p >= i.proteinGoal).map(([d]) => d))
+  const repsOfKind = (kind: string) => sets.filter((x) => i.catalog.get(x.exerciseId)?.camera === kind).reduce((a, x) => a + x.reps, 0)
+  const squats = sets.filter((x) => { const e = i.catalog.get(x.exerciseId); return e?.camera === 'squat' || e?.pattern === 'squat' }).reduce((a, x) => a + x.reps, 0)
+  const cleanSets = sets.filter((x) => x.camera && (x.formScore ?? 0) >= 90).length
+  const minutes = done.reduce((a, s) => a + Math.max(0, Math.min(240, ((s.endedAt ?? s.startedAt) - s.startedAt) / 60000)), 0)
+  const perWeek = new Map<number, number>()
+  for (const s of done) perWeek.set(mondayOf(s.startedAt), (perWeek.get(mondayOf(s.startedAt)) ?? 0) + 1)
+  const bestWeek = Math.max(0, ...perWeek.values())
+  const days = new Set(done.map((s) => new Date(s.startedAt).toDateString()))
+  const weekend = done.some((s) => {
+    const d = new Date(s.startedAt)
+    if (d.getDay() !== 6) return false
+    const sun = new Date(d)
+    sun.setDate(d.getDate() + 1)
+    return days.has(sun.toDateString())
+  })
+  const loggedDays = new Set(i.food.map((f) => f.date)).size
   const early = done.some((s) => new Date(s.startedAt).getHours() < 7)
   const late = done.some((s) => new Date(s.startedAt).getHours() >= 21)
 
-  const b = (id: string, group: Badge['group'], title: string, text: string, value: number, goal: number): Badge => ({
+  const b = (id: string, group: Badge['group'], title: string, text: string, value: number, goal: number, tier: Badge['tier'] = 1): Badge => ({
     id,
     group,
     title,
     text,
     progress: Math.min(1, value / goal),
     unlocked: value >= goal,
+    tier,
   })
+  const lv = i.level ?? 0
+  const rank = i.rankIndex ?? 0
   return [
+    // training
     b('first', 'training', 'Der Anfang', 'Erstes Training abgeschlossen', done.length, 1),
     b('w10', 'training', 'Dranbleiben', '10 Trainings', done.length, 10),
     b('w25', 'training', 'Gewohnheit', '25 Trainings', done.length, 25),
-    b('w50', 'training', 'Halbes Hundert', '50 Trainings', done.length, 50),
-    b('w100', 'training', 'Hundert', '100 Trainings', done.length, 100),
-    b('s2', 'consistency', 'Zwei Wochen', '2 Wochen in Folge dein Wochenziel', streak, 2),
-    b('s4', 'consistency', 'Ein Monat', '4 Wochen in Folge dein Wochenziel', streak, 4),
-    b('s8', 'consistency', 'Unaufhaltsam', '8 Wochen in Folge dein Wochenziel', streak, 8),
-    b('pr1', 'strength', 'Neuer Rekord', 'Ersten persönlichen Rekord aufgestellt', prs, 1),
-    b('pr10', 'strength', 'Rekordjäger', '10 persönliche Rekorde', prs, 10),
-    b('vol10', 'strength', '10 Tonnen', "10'000 kg insgesamt bewegt", volume, 10000),
-    b('vol100', 'strength', '100 Tonnen', "100'000 kg insgesamt bewegt", volume, 100000),
-    b('push100', 'strength', '100 Liegestütze', 'Insgesamt 100 Liegestütze', pushups, 100),
-    b('push1000', 'strength', '1000 Liegestütze', 'Insgesamt 1000 Liegestütze', pushups, 1000),
+    b('w50', 'training', 'Halbes Hundert', '50 Trainings', done.length, 50, 2),
+    b('w100', 'training', 'Hundert', '100 Trainings', done.length, 100, 2),
+    b('w250', 'training', 'Lebensstil', '250 Trainings', done.length, 250, 3),
+    b('min1000', 'training', 'Tausend Minuten', "1'000 Minuten trainiert", minutes, 1000, 2),
+    b('week5', 'training', 'Wochenkrieger', '5 Trainings in einer Woche', bestWeek, 5, 2),
+    b('weekend', 'training', 'Kein Wochenende', 'Samstag und Sonntag trainiert', weekend ? 1 : 0, 1),
     b('cam10', 'training', 'Beweisführung', '10 Sätze mit der Kamera bestätigt', cameraSets, 10),
+    b('cam100', 'training', 'Kamera-Profi', '100 Sätze mit der Kamera bestätigt', cameraSets, 100, 2),
+    b('clean25', 'training', 'Saubere Technik', '25 Kamera-Sätze mit Form über 90 %', cleanSets, 25, 3),
     b('early', 'training', 'Frühaufsteher', 'Training vor 7 Uhr gestartet', early ? 1 : 0, 1),
     b('late', 'training', 'Nachteule', 'Training nach 21 Uhr gestartet', late ? 1 : 0, 1),
+    // consistency
+    b('s2', 'consistency', 'Zwei Wochen', '2 Wochen in Folge dein Wochenziel', streak, 2),
+    b('s4', 'consistency', 'Ein Monat', '4 Wochen in Folge dein Wochenziel', streak, 4),
+    b('s8', 'consistency', 'Unaufhaltsam', '8 Wochen in Folge dein Wochenziel', streak, 8, 2),
+    b('s12', 'consistency', 'Ein Quartal', '12 Wochen in Folge dein Wochenziel', streak, 12, 2),
+    b('s26', 'consistency', 'Halbes Jahr', '26 Wochen in Folge dein Wochenziel', streak, 26, 3),
+    // strength
+    b('pr1', 'strength', 'Neuer Rekord', 'Ersten persönlichen Rekord aufgestellt', prs, 1),
+    b('pr10', 'strength', 'Rekordjäger', '10 persönliche Rekorde', prs, 10),
+    b('pr50', 'strength', 'Rekordmaschine', '50 persönliche Rekorde', prs, 50, 3),
+    b('vol10', 'strength', '10 Tonnen', "10'000 kg insgesamt bewegt", volume, 10000),
+    b('vol100', 'strength', '100 Tonnen', "100'000 kg insgesamt bewegt", volume, 100000, 2),
+    b('vol500', 'strength', '500 Tonnen', "500'000 kg insgesamt bewegt", volume, 500000, 3),
+    b('push100', 'strength', '100 Liegestütze', 'Insgesamt 100 Liegestütze', pushups, 100),
+    b('push1000', 'strength', '1000 Liegestütze', 'Insgesamt 1000 Liegestütze', pushups, 1000, 2),
+    b('push5000', 'strength', '5000 Liegestütze', 'Insgesamt 5000 Liegestütze', pushups, 5000, 3),
+    b('squat1000', 'strength', '1000 Kniebeugen', 'Insgesamt 1000 Kniebeugen', squats, 1000, 2),
+    b('jack1000', 'strength', 'Hampelmann-Profi', 'Insgesamt 1000 Hampelmänner', repsOfKind('jack'), 1000),
+    b('situp500', 'strength', 'Stahlbauch', 'Insgesamt 500 Sit-ups oder Crunches', repsOfKind('situp'), 500, 2),
+    // nutrition
     b('food7', 'nutrition', 'Ernährungs-Profi', '7 Tage in Folge Essen eingetragen', foodDays, 7),
-    b('protein7', 'nutrition', 'Proteinmaschine', '7 Tage in Folge Proteinziel erreicht', proteinDays, 7),
+    b('food30', 'nutrition', 'Tagebuch-Held', 'An 30 Tagen Essen eingetragen', loggedDays, 30, 2),
+    b('protein7', 'nutrition', 'Proteinmaschine', '7 Tage in Folge Proteinziel erreicht', proteinDays, 7, 2),
+    b('protein30', 'nutrition', 'Protein-Legende', '30 Tage in Folge Proteinziel erreicht', proteinDays, 30, 3),
     b('water7', 'nutrition', 'Gut hydriert', '7 Tage in Folge Wasserziel erreicht', waterDays, 7),
+    b('water30', 'nutrition', 'Wasserfall', '30 Tage in Folge Wasserziel erreicht', waterDays, 30, 3),
+    // level, rank, skills, challenges
+    b('lv5', 'progress', 'Level 5', 'Level 5 erreicht', lv, 5),
+    b('lv10', 'progress', 'Level 10', 'Level 10 erreicht', lv, 10, 2),
+    b('lv25', 'progress', 'Level 25', 'Level 25 erreicht', lv, 25, 3),
+    b('rBronze', 'progress', 'Bronze', 'Gesamtrang Bronze erreicht', rank, 2),
+    b('rSilver', 'progress', 'Silber', 'Gesamtrang Silber erreicht', rank, 3, 2),
+    b('rGold', 'progress', 'Gold', 'Gesamtrang Gold erreicht', rank, 4, 3),
+    b('rPlat', 'progress', 'Platin', 'Gesamtrang Platin erreicht', rank, 5, 3),
+    b('skill1', 'progress', 'Lernbereit', 'Erste Skill-Stufe geschafft', i.skillStages ?? 0, 1),
+    b('skill10', 'progress', 'Fleissig geübt', '10 Skill-Stufen geschafft', i.skillStages ?? 0, 10, 2),
+    b('skillDone', 'progress', 'Gemeistert', 'Einen Skill gemeistert', i.skillsMastered ?? 0, 1, 2),
+    b('skill3', 'progress', 'Akrobat', '3 Skills gemeistert', i.skillsMastered ?? 0, 3, 3),
+    b('ch1', 'progress', 'Herausgefordert', 'Erste Herausforderung geschafft', i.challengesDone ?? 0, 1),
+    b('ch5', 'progress', 'Siegesserie', '5 Herausforderungen geschafft', i.challengesDone ?? 0, 5, 3),
   ]
 }
 

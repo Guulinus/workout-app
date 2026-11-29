@@ -185,3 +185,66 @@ export function computeRanks(sessions: Session[], catalog: Map<string, Exercise>
   const overall = trained.length ? groups.reduce((a, g) => a + g.score, 0) / groups.length : 0
   return { groups, overall }
 }
+
+/** Inverse of scoreFrom: the value needed for a score. */
+export function valueFor(score: number, std: number[]): number {
+  if (score <= 1) return score * std[0]
+  const i = Math.floor(score)
+  if (i >= std.length) return std[std.length - 1]
+  return std[i - 1] + (score - i) * (std[i] - std[i - 1])
+}
+
+/** Score where the next division (or tier) starts. */
+export function nextStepScore(score: number): number {
+  const t = tierOf(score)
+  if (t.index >= TIERS.length - 1) return TIERS.length - 1
+  if (t.index === 0) return 1
+  return t.index + (t.division + 1) / 3
+}
+
+/** A good exercise to rank up a group you have not trained yet (bodyweight, no equipment). */
+const STARTER: Record<RankGroup, string> = {
+  chest: 'Pushups',
+  shoulders: 'custom_pike_pushup',
+  back: 'Inverted_Row',
+  legs: 'Bodyweight_Squat',
+  hips: 'Butt_Lift_Bridge',
+  arms: 'Bench_Dips',
+}
+
+export interface StepHint {
+  exerciseId: string
+  /** what to do, e.g. "18 Wdh. am Stück" or "8 × 62.5 kg" */
+  text: string
+  /** label of the next step, e.g. "Silber I" */
+  next: string
+}
+
+/**
+ * What you need to do in one set to reach the next division of a group.
+ * Uses your best exercise of the group, so the hint fits your training.
+ */
+export function stepHint(g: GroupRank, catalog: Map<string, Exercise>, profile: Pick<Profile, 'weightKg' | 'sex'>, lastReps = 8): StepHint | undefined {
+  const target = nextStepScore(g.score)
+  const next = tierOf(target).label
+  const ex = catalog.get(g.bestExercise ?? STARTER[g.group])
+  if (!ex?.pattern) return undefined
+  const pattern = ex.pattern
+  const usesWeight = !!g.detail?.includes('kg')
+  if (usesWeight) {
+    const std = WEIGHT_STD[pattern]
+    if (!std) return undefined
+    const sexF = profile.sex === 'female' ? 0.65 : 1
+    const scaled = std.map((v) => v * equipmentFactor(ex, pattern) * sexF)
+    const e1rm = valueFor(target, scaled) * Math.max(30, profile.weightKg)
+    const reps = Math.max(1, Math.min(12, lastReps))
+    const kg = Math.ceil((reps <= 1 ? e1rm : e1rm / (1 + reps / 30)) / 1.25) * 1.25
+    return { exerciseId: ex.id, text: `${reps} × ${kg.toLocaleString('de-CH')} kg`, next }
+  }
+  const mult = BW_MULT[ex.id]
+  const std = REPS_STD[pattern]
+  if (mult === undefined || !std) return undefined
+  const scaled = std.map((v) => Math.max(1, v * (profile.sex === 'female' ? 0.6 : 1)))
+  const reps = Math.ceil(valueFor(target, scaled) / mult - 1e-9)
+  return { exerciseId: ex.id, text: `${reps} Wdh. am Stück`, next }
+}

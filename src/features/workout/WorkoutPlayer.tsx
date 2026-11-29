@@ -1,3 +1,4 @@
+import { buildSkillSession, skillById } from '@/features/skills/skillLogic'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowLeftRight, Camera, Check, ChevronLeft, ChevronRight, Info, MoreHorizontal, Pause, Play, Plus, ShieldCheck, SkipForward, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -140,9 +141,16 @@ export function WorkoutPlayer() {
       built.current = true
       return
     }
-    if (!catalog || (!req.free && !plan)) return
+    if (!catalog || (!req.free && !req.skill && !plan)) return
     built.current = true
-    if (req.free) w.start(freeSession())
+    if (req.skill) {
+      // read the progress straight from the database: the settings hook may still be loading
+      const skill = skillById(req.skill)
+      void Promise.all([db.settings.get('app'), db.sessions.toArray()]).then(([st, all]) => {
+        const p = st?.skills?.find((x) => x.id === req.skill)
+        w.start(skill && p ? buildSkillSession(skill, p, all, catalog) : freeSession())
+      })
+    } else if (req.free) w.start(freeSession())
     else if (plan) void buildSession(plan, req.dayId ?? plan.days[plan.nextDay].id, catalog).then(w.start)
   }, [req, w, plan, catalog])
 
@@ -242,7 +250,7 @@ export function WorkoutPlayer() {
   }
 
   const elapsed = session ? Math.floor((now - session.startedAt) / 1000) : 0
-  const alternatives = ex?.pattern && profile && catalog ? candidates(ex.pattern, profile, catalog).filter((e) => e.id !== ex.id) : []
+  const alternatives = ex?.pattern && ex.pattern !== 'skill' && profile && catalog ? candidates(ex.pattern, profile, catalog).filter((e) => e.id !== ex.id) : []
   const lastSets = cur ? last[cur.exerciseId] : undefined
 
   return (
@@ -294,7 +302,7 @@ export function WorkoutPlayer() {
                     <div className="min-w-0 flex-1 py-1">
                       <div className="text-[13px] font-medium text-[color:var(--ink-2)]">Übung {w.current + 1} von {session!.exercises.length}</div>
                       <h2 className="title-round text-[24px] font-bold leading-tight">{ex.title}</h2>
-                      <div className="num mt-1 text-[15px] font-medium text-[color:var(--accent)]">{targetLabel(cur.target, ex)}</div>
+                      <div className="num mt-1 text-[15px] font-medium text-[color:var(--accent)]">{targetLabel(cur.target, ex)}{cur.note ? `, ${cur.note.toLowerCase()}` : ''}</div>
                       {session?.deload && <div className="text-[13px] text-[color:var(--color-sky)]">Erholungswoche</div>}
                     </div>
                   </div>
@@ -346,7 +354,7 @@ export function WorkoutPlayer() {
                       <Button className="w-full" icon={Camera} onClick={() => setCam({ ei: w.current, si: cur.sets.findIndex((x) => !x.done) })}>
                         Mit Kamera {ex.load === 'time' ? 'messen' : 'zählen'}
                       </Button>
-                      <p className="mt-1.5 text-center text-[13px] text-[color:var(--ink-3)]">Zählt automatisch, prüft die Form und speichert ein Beweisbild.</p>
+                      <p className="mt-1.5 text-center text-[13px] text-[color:var(--ink-3)]">Zählt alle offenen Sätze am Stück, mit Pause dazwischen. Du musst nicht aufstehen.</p>
                     </div>
                   )}
                   <div className="mx-4 mt-3 flex gap-2">
@@ -378,18 +386,27 @@ export function WorkoutPlayer() {
         const cx2 = entry ? catalog?.get(entry.exerciseId) : undefined
         if (!entry || !cx2) return null
         const target = cx2.load === 'time' ? entry.target.seconds ?? 30 : entry.target.repMax
+        // all open sets of this exercise in a row, with the rest inside the camera view
+        const open = entry.sets.map((s, i) => (!s.done && i >= cam.si ? i : -1)).filter((i) => i >= 0)
+        const patch = (r: { reps: number; seconds: number; formScore: number; proofId: string }) => ({ ...(cx2.load === 'time' ? { seconds: r.seconds } : { reps: r.reps }), camera: true, formScore: r.formScore, proofId: r.proofId })
         return (
           <CameraCounter
             ex={cx2}
             target={target}
             sessionId={session.id}
+            sets={Math.max(1, open.length)}
+            restSec={entry.target.restSec || settings.restDefaultSec}
             onClose={() => setCam(null)}
+            onSet={(r, i) => {
+              if (open[i] !== undefined) w.updateSet(cam.ei, open[i], { ...patch(r), done: true })
+            }}
             onDone={(r) => {
               const c = cam
+              const si = open[open.length - 1] ?? c.si
               setCam(null)
               if (w.current !== c.ei) w.setCurrent(c.ei)
-              w.updateSet(c.ei, c.si, { ...(cx2.load === 'time' ? { seconds: r.seconds } : { reps: r.reps }), camera: true, formScore: r.formScore, proofId: r.proofId })
-              completeSet(c.si)
+              w.updateSet(c.ei, si, patch(r))
+              completeSet(si)
             }}
           />
         )

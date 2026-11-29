@@ -54,6 +54,7 @@ export const PATTERN_DE: Record<Pattern, string> = {
   calves: 'Waden',
   conditioning: 'Kondition',
   mobility: 'Mobilität',
+  skill: 'Skill-Training',
 }
 
 const RAW_EQUIPMENT: Record<string, Equipment[]> = {

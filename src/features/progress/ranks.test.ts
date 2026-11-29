@@ -44,3 +44,33 @@ describe('rank math', () => {
     expect(r.overall).toBeCloseTo(r.groups.find((g) => g.group === 'chest')!.score / 6, 5)
   })
 })
+
+import { nextStepScore, step, stepHint, valueFor } from './ranks'
+describe('how to rank up', () => {
+  it('valueFor inverts scoreFrom', () => {
+    const std = [5, 12, 20, 30, 40, 55, 70]
+    for (const s of [0.4, 1, 1.5, 2.33, 4.9, 6.5]) expect(scoreFrom(valueFor(s, std), std)).toBeCloseTo(s, 5)
+  })
+  it('names the next division', () => {
+    expect(tierOf(nextStepScore(2.1) + 0.001).label).toBe('Bronze II')
+    expect(tierOf(nextStepScore(0.4) + 0.001).label).toBe('Eisen I')
+  })
+  it('the hinted push-ups really reach the next step', () => {
+    const g = { group: 'chest' as const, score: setScore(catalog.get('Pushups')!, 14, undefined, me)!, bestExercise: 'Pushups', detail: '14 Wdh.' }
+    const h = stepHint(g, catalog, me)!
+    const reps = parseInt(h.text)
+    expect(reps).toBeGreaterThan(14)
+    expect(step(setScore(catalog.get('Pushups')!, reps, undefined, me)!)).toBeGreaterThan(step(g.score))
+    expect(step(setScore(catalog.get('Pushups')!, reps - 1, undefined, me)!)).toBe(step(g.score))
+  })
+  it('the hinted weight really reaches the next step', () => {
+    const ex = catalog.get('Barbell_Squat')!
+    const g = { group: 'legs' as const, score: setScore(ex, 5, 100, me)!, bestExercise: 'Barbell_Squat', detail: '5 × 100 kg' }
+    const h = stepHint(g, catalog, me, 5)!
+    const kg = parseFloat(h.text.split('× ')[1].replace("'", ''))
+    expect(step(setScore(ex, 5, kg, me)!)).toBeGreaterThan(step(g.score))
+  })
+  it('suggests a starter exercise for untrained groups', () => {
+    expect(stepHint({ group: 'back', score: 0 }, catalog, me)!.exerciseId).toBe('Inverted_Row')
+  })
+})

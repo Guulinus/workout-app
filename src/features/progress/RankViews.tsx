@@ -6,7 +6,8 @@ import { useNav } from '@/app/nav'
 import { db } from '@/db/db'
 import { haptic } from '@/lib/haptics'
 import { Screen, Section, cx } from '@/ui'
-import { GROUP_DE, TIERS, computeRanks, tierOf } from './ranks'
+import { TrendingUp } from 'lucide-react'
+import { GROUP_DE, TIERS, computeRanks, stepHint, tierOf, type GroupRank } from './ranks'
 import { Emblem } from './Celebration'
 import { levelFromXp, totalXp } from './xp'
 
@@ -30,6 +31,8 @@ export function useLevel() {
 export function RankCard() {
   const ranks = useRanks()
   const lv = useLevel()
+  const hints = useHints()
+  const catalog = useCatalog()
   const push = useNav((s) => s.push)
   if (!ranks) return null
   const t = tierOf(ranks.overall)
@@ -57,6 +60,12 @@ export function RankCard() {
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--line)]"><div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${(lv.into / lv.need) * 100}%` }} /></div>
         <span className="num text-[12px] text-[color:var(--ink-3)]">{lv.into}/{lv.need} XP</span>
       </div>
+      {hints?.focus && (
+        <div className="mt-3 flex items-center gap-2 text-[13px] text-[color:var(--ink-2)]">
+          <TrendingUp size={15} className="shrink-0" style={{ color: t.color }} />
+          <span className="truncate">Nächstes Ziel: {hints.focus.text} {catalog?.get(hints.focus.exerciseId)?.title}</span>
+        </div>
+      )}
       <div className="mt-3 grid grid-cols-6 gap-1.5">
         {ranks.groups.map((g) => {
           const gt = tierOf(g.score)
@@ -72,9 +81,26 @@ export function RankCard() {
   )
 }
 
+/** Reps of the best set, to suggest a weight for the same rep count. */
+const repsOf = (g: GroupRank) => parseInt(g.detail ?? '') || 8
+
+export function useHints() {
+  const ranks = useRanks()
+  const catalog = useCatalog()
+  const profile = useProfile()
+  return useMemo(() => {
+    if (!ranks || !catalog || !profile) return null
+    const byGroup = new Map(ranks.groups.map((g) => [g.group, stepHint(g, catalog, profile, repsOf(g))]))
+    // the weakest group lifts the overall rank the most
+    const weakest = [...ranks.groups].sort((a, b) => a.score - b.score)[0]
+    return { byGroup, weakest, focus: byGroup.get(weakest.group) }
+  }, [ranks, catalog, profile])
+}
+
 export function RanksScreen() {
   const ranks = useRanks()
   const catalog = useCatalog()
+  const hints = useHints()
   if (!ranks) return <Screen title="Ränge" back>{null}</Screen>
   const t = tierOf(ranks.overall)
   return (
@@ -84,7 +110,15 @@ export function RanksScreen() {
         <div className="title-round mt-3 text-[34px] font-black" style={{ color: t.color }}>{t.label}</div>
         <p className="mx-10 mt-1 text-center text-[14px] text-[color:var(--ink-2)]">Durchschnitt aller sechs Muskelgruppen. Wer eine Gruppe auslässt, steigt langsamer auf.</p>
       </div>
-      <Section title="Muskelgruppen" footer="Berechnet aus deinem besten Satz relativ zum Körpergewicht. Bei Körpergewichtsübungen zählen Wiederholungen und die Schwierigkeit der Variante.">
+      {hints?.focus && (
+        <section className="enter mx-4 mt-5 rounded-[20px] p-4" style={{ background: `color-mix(in srgb, ${t.color} 14%, var(--surface))` }}>
+          <div className="flex items-center gap-2 text-[14px] font-semibold" style={{ color: t.color }}><TrendingUp size={17} /> So steigst du am schnellsten auf</div>
+          <p className="mt-1.5 text-[16px] leading-snug">
+            Trainiere <b>{GROUP_DE[hints.weakest.group]}</b>, das ist deine schwächste Gruppe. Schaffe <b>{hints.focus.text}</b> bei <b>{catalog?.get(hints.focus.exerciseId)?.title}</b>, dann steigt {GROUP_DE[hints.weakest.group]} auf {hints.focus.next}.
+          </p>
+        </section>
+      )}
+      <Section title="Muskelgruppen" footer="Berechnet aus deinem besten Satz relativ zum Körpergewicht. Bei Körpergewichtsübungen zählen Wiederholungen und die Schwierigkeit der Variante. Die Ziele gelten für einen einzelnen Satz.">
         {ranks.groups.map((g) => {
           const gt = tierOf(g.score)
           return (
@@ -99,17 +133,25 @@ export function RanksScreen() {
                   <div className="h-full rounded-full" style={{ width: `${Math.round((gt.index === TIERS.length - 1 ? 1 : gt.progress) * 100)}%`, background: gt.color }} />
                 </div>
                 <div className="mt-1 truncate text-[12px] text-[color:var(--ink-3)]">
-                  {g.bestExercise ? `${catalog?.get(g.bestExercise)?.title ?? ''}: ${g.detail}` : 'Noch nicht trainiert'}
+                  {g.bestExercise ? `Bestwert ${catalog?.get(g.bestExercise)?.title ?? ''}: ${g.detail}` : 'Noch nicht trainiert'}
                 </div>
+                {hints?.byGroup.get(g.group) && (
+                  <div className="mt-0.5 text-[13px] font-medium text-[color:var(--ink-2)]">
+                    Für {hints.byGroup.get(g.group)!.next}: {hints.byGroup.get(g.group)!.text}{g.bestExercise ? '' : ` ${catalog?.get(hints.byGroup.get(g.group)!.exerciseId)?.title ?? ''}`}
+                  </div>
+                )}
               </div>
             </div>
           )
         })}
       </Section>
-      <Section title="Stufen">
-        <div className="flex flex-wrap gap-2 p-4">
+      <Section title="Stufen" footer="Jede Stufe hat drei Unterstufen (I bis III). Ab Gold gibt es Lorbeeren, ab Platin einen Edelstein, Elite trägt die Krone.">
+        <div className="grid grid-cols-4 gap-y-4 px-2 py-4">
           {TIERS.map((x, i) => (
-            <span key={x.name} className={cx('rounded-full px-3 py-1 text-[13px] font-semibold', i === t.index ? 'text-black' : '')} style={{ background: i === t.index ? x.color : `color-mix(in srgb, ${x.color} 18%, transparent)`, color: i === t.index ? undefined : x.color }}>{x.name}</span>
+            <div key={x.name} className={cx('flex flex-col items-center gap-1 transition-opacity', i > t.index && 'opacity-45')}>
+              <Emblem score={i === 0 ? 0 : i === TIERS.length - 1 ? i : i + 0.01} size={56} shine={i === t.index} />
+              <span className={cx('text-[12px] font-semibold', i === t.index ? '' : 'text-[color:var(--ink-2)]')} style={i === t.index ? { color: x.color } : undefined}>{x.name}</span>
+            </div>
           ))}
         </div>
       </Section>

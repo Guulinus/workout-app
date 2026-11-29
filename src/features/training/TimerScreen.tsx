@@ -1,8 +1,9 @@
-import { Pause, Play, RotateCcw } from 'lucide-react'
+import { Calculator, Pause, Play, RotateCcw } from 'lucide-react'
+import { useNav } from '@/app/nav'
 import { useEffect, useRef, useState } from 'react'
 import { useNow, useSettings } from '@/app/hooks'
 import { beep, formatDuration, keepAwake, speak, unlockAudio } from '@/lib/device'
-import { Button, Chip, Screen, Section, Stepper, cx } from '@/ui'
+import { Button, Chip, Row, Screen, Section, Stepper, cx } from '@/ui'
 
 interface Config {
   work: number
@@ -29,6 +30,7 @@ export function phaseAt(c: Config, t: number): { phase: 'work' | 'rest' | 'done'
 }
 
 export function TimerScreen() {
+  const push = useNav((n) => n.push)
   const settings = useSettings()
   const [preset, setPreset] = useState('tabata')
   const [c, setC] = useState<Config>(PRESETS[0].c)
@@ -131,6 +133,9 @@ export function TimerScreen() {
             <div className="flex min-h-[52px] items-center justify-between px-4"><span>Runden</span><Stepper value={c.rounds} min={1} max={50} onChange={(v) => { setPreset('custom'); setC({ ...c, rounds: v }) }} /></div>
           </Section>
           <p className="mx-6 mt-3 text-center text-[13px] text-[color:var(--ink-3)]">Mit Tönen und Ansagen. Der Bildschirm bleibt an, solange der Timer läuft.</p>
+          <Section>
+            <Row icon={Calculator} iconColor="var(--color-sky)" title="Rechner" subtitle="Maximalkraft (1RM) und Hantelscheiben" chevron onClick={() => push({ name: 'tools' })} />
+          </Section>
         </>
       )}
     </Screen>

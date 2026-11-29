@@ -1,5 +1,4 @@
 import { ChevronRight, Download, Dumbbell, Settings, Smartphone, Trash2, Upload } from 'lucide-react'
-import { RankCard } from '@/features/progress/RankViews'
 import { useRef, useState } from 'react'
 import { useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -30,7 +29,6 @@ export function ProfileScreen() {
         </div>
         <ChevronRight size={20} className="text-[color:var(--ink-3)]" />
       </button>
-      <RankCard />
       {!standalone && (
         <div className="mx-4 mt-4 flex gap-3 rounded-[16px] bg-[color-mix(in_srgb,var(--color-sky)_12%,transparent)] p-4">
           <Smartphone size={22} className="mt-0.5 shrink-0 text-[color:var(--color-sky)]" />

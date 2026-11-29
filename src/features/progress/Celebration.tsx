@@ -4,36 +4,96 @@ import { haptic } from '@/lib/haptics'
 import { Portal } from '@/ui'
 import { tierOf } from './ranks'
 
-/** Hexagon emblem with a metallic gradient in the tier colour. */
-export function Emblem({ score, size = 76, glow = false }: { score: number; size?: number; glow?: boolean }) {
+/**
+ * Rank emblem. Every tier looks a bit richer than the one before:
+ * Eisen/Bronze/Silber plain metal, Gold gets laurel leaves, Platin and Diamant a gem,
+ * Elite a crown. A light sweep runs over the metal.
+ */
+export function Emblem({ score, size = 76, glow = false, shine = true }: { score: number; size?: number; glow?: boolean; shine?: boolean }) {
   const t = tierOf(score)
   const id = useId().replace(/:/g, '')
   const neutral = t.index === 0
+  const c = t.color
+  const hex = (r: number, cy = 62) => Array.from({ length: 6 }, (_, i) => {
+    const a = (Math.PI / 3) * i - Math.PI / 2
+    return `${60 + r * Math.cos(a)},${cy + r * Math.sin(a)}`
+  }).join(' ')
+  const leaves = t.index >= 4
+  const gem = t.index >= 5 && t.index < 7
+  const crown = t.index === 7
   return (
-    <svg width={size} height={size} viewBox="0 0 100 100" className="shrink-0" style={glow ? { filter: `drop-shadow(0 0 ${size / 6}px ${t.color})` } : undefined} aria-label={t.label} role="img">
+    <svg width={size} height={size} viewBox="0 0 120 120" className="shrink-0" style={glow ? { filter: `drop-shadow(0 0 ${size / 7}px ${c})` } : undefined} aria-label={t.label} role="img">
       <defs>
-        <linearGradient id={`g${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor={`color-mix(in srgb, ${t.color} 55%, white)`} />
-          <stop offset="0.55" stopColor={t.color} />
-          <stop offset="1" stopColor={`color-mix(in srgb, ${t.color} 55%, black)`} />
+        <linearGradient id={`m${id}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor={`color-mix(in srgb, ${c} 45%, white)`} />
+          <stop offset="0.45" stopColor={c} />
+          <stop offset="0.7" stopColor={`color-mix(in srgb, ${c} 70%, black)`} />
+          <stop offset="1" stopColor={`color-mix(in srgb, ${c} 80%, white)`} />
         </linearGradient>
-        <linearGradient id={`s${id}`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="rgba(255,255,255,0.55)" />
-          <stop offset="0.5" stopColor="rgba(255,255,255,0)" />
+        <linearGradient id={`f${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={`color-mix(in srgb, ${c} 80%, white)`} />
+          <stop offset="1" stopColor={`color-mix(in srgb, ${c} 55%, black)`} />
         </linearGradient>
+        <linearGradient id={`s${id}`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="rgba(255,255,255,0)" />
+          <stop offset="0.5" stopColor="rgba(255,255,255,0.75)" />
+          <stop offset="1" stopColor="rgba(255,255,255,0)" />
+        </linearGradient>
+        <clipPath id={`c${id}`}><polygon points={hex(44)} /></clipPath>
       </defs>
-      <polygon points="50,3 92,26 92,74 50,97 8,74 8,26" fill={neutral ? 'var(--fill)' : `url(#g${id})`} stroke={neutral ? 'var(--line)' : `color-mix(in srgb, ${t.color} 40%, white)`} strokeWidth="2" />
-      <polygon points="50,14 82,32 82,68 50,86 18,68 18,32" fill="none" stroke={neutral ? 'var(--line)' : 'rgba(255,255,255,0.35)'} strokeWidth="2" />
-      {!neutral && <polygon points="50,3 92,26 92,50 8,50 8,26" fill={`url(#s${id})`} opacity="0.5" />}
-      <text x="50" y="58" textAnchor="middle" fontSize={t.index === 7 ? 30 : 24} fontWeight="900" fill={neutral ? 'var(--ink-3)' : 'rgba(0,0,0,0.6)'} style={{ fontFamily: 'ui-rounded, system-ui' }}>
-        {neutral ? '?' : t.index === 7 ? '★' : t.roman}
+
+      {leaves && (
+        <g fill={`url(#f${id})`} opacity="0.95">
+          {[118, 138, 158, 178, 198].map((deg) => {
+            const a = (deg * Math.PI) / 180
+            const x = 60 + 51 * Math.cos(a)
+            const y = 62 + 51 * Math.sin(a)
+            return (
+              <g key={deg}>
+                <ellipse cx={x} cy={y} rx="4.5" ry="9.5" transform={`rotate(${deg} ${x} ${y})`} />
+                <ellipse cx={120 - x} cy={y} rx="4.5" ry="9.5" transform={`rotate(${-deg} ${120 - x} ${y})`} />
+              </g>
+            )
+          })}
+        </g>
+      )}
+
+      {/* metal body */}
+      <polygon points={hex(48)} fill={neutral ? 'var(--fill)' : `url(#m${id})`} />
+      <polygon points={hex(41)} fill={neutral ? 'var(--fill)' : `url(#f${id})`} stroke={neutral ? 'var(--line)' : 'rgba(255,255,255,0.45)'} strokeWidth="1.5" />
+      {!neutral && <polygon points={hex(33)} fill="none" stroke="rgba(0,0,0,0.18)" strokeWidth="1.5" />}
+
+      {/* light sweep */}
+      {!neutral && shine && (
+        <g clipPath={`url(#c${id})`}>
+          <rect x="-60" y="0" width="40" height="120" fill={`url(#s${id})`} transform="skewX(-20)">
+            <animate attributeName="x" values="-60;-60;170" keyTimes="0;0.6;1" dur="4.5s" repeatCount="indefinite" />
+          </rect>
+        </g>
+      )}
+
+      {gem && (
+        <g>
+          <polygon points="60,4 70,14 60,24 50,14" fill={t.index === 6 ? '#b9d4ff' : '#9ff3ea'} stroke="white" strokeWidth="1.5" />
+          <polygon points="60,4 70,14 60,14" fill="rgba(255,255,255,0.55)" />
+        </g>
+      )}
+      {crown && (
+        <g>
+          <polygon points="42,22 46,6 54,16 60,2 66,16 74,6 78,22" fill="#ffd34d" stroke="#fff3c4" strokeWidth="1.5" strokeLinejoin="round" />
+          <circle cx="60" cy="3" r="2.5" fill="#ff5c8a" />
+        </g>
+      )}
+
+      <text x="60" y={neutral ? 73 : 72} textAnchor="middle" fontSize={crown ? 34 : 28} fontWeight="900" fill={neutral ? 'var(--ink-3)' : 'rgba(0,0,0,0.62)'} style={{ fontFamily: 'ui-rounded, system-ui' }}>
+        {neutral ? '?' : crown ? '★' : t.roman}
       </text>
     </svg>
   )
 }
 
 export interface CelebrationData {
-  kind: 'rank' | 'level'
+  kind: 'rank' | 'level' | 'skill'
   title: string
   subtitle: string
   score?: number
@@ -76,13 +136,13 @@ export function Celebration({ data, onClose }: { data: CelebrationData | null; o
                   <Emblem score={data.score} size={168} glow />
                 ) : (
                   <div className="grid h-[150px] w-[150px] place-items-center rounded-full" style={{ background: `radial-gradient(circle at 35% 30%, color-mix(in srgb, ${data.color} 50%, white), ${data.color} 60%, color-mix(in srgb, ${data.color} 50%, black))`, boxShadow: `0 0 60px ${data.color}` }}>
-                    <span className="num text-[64px] font-black text-black/70">{data.level}</span>
+                    <span className="num text-[64px] font-black text-black/70">{data.level ?? '★'}</span>
                   </div>
                 )}
               </motion.div>
             </div>
             <motion.div className="relative mt-8" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.45, duration: 0.4 }}>
-              <div className="text-[16px] font-semibold text-white/60">{data.kind === 'rank' ? 'Neuer Rang' : 'Level aufgestiegen'}</div>
+              <div className="text-[16px] font-semibold text-white/60">{data.kind === 'rank' ? 'Neuer Rang' : data.kind === 'skill' ? 'Skill' : 'Level aufgestiegen'}</div>
               <div className="title-round mt-1 text-[42px] font-black leading-tight" style={{ color: data.color }}>{data.title}</div>
               <div className="mt-2 text-[16px] text-white/75">{data.subtitle}</div>
             </motion.div>

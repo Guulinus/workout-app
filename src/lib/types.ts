@@ -41,6 +41,7 @@ export interface Profile {
 
 // ---------- Exercises ----------
 export type Pattern =
+  | 'skill'
   | 'push_h'
   | 'push_v'
   | 'pull_h'
@@ -188,7 +189,7 @@ export interface Session {
 // ---------- Settings ----------
 export type ThemeMode = 'auto' | 'light' | 'dark'
 export type DayKind = 'training' | 'rest'
-export type TodayCard = 'rings' | 'next' | 'rank' | 'readiness' | 'nutrition' | 'badges' | 'challenge'
+export type TodayCard = 'rings' | 'next' | 'rank' | 'readiness' | 'nutrition' | 'badges' | 'challenge' | 'skill'
 export interface Settings {
   id: 'app'
   theme: ThemeMode
@@ -215,6 +216,8 @@ export interface Settings {
   voiceCount?: boolean
   /** show labels under the tab icons */
   tabLabels?: boolean
+  /** bumped when new Today cards are introduced (adds them once) */
+  cardsVersion?: number
   /** cards on the Today screen, in order (missing = hidden) */
   todayCards?: TodayCard[]
   waterGoalMl: number
@@ -222,6 +225,8 @@ export interface Settings {
   dayCycling?: boolean
   /** how much more/less on training/rest days in % (default 10) */
   cyclePct?: number
+  /** skill courses (handstand, pull-up …) */
+  skills?: { id: string; stage: number; start: string; stageStart: string; attempts?: { stage: number; date: string; value: number }[]; done?: string }[]
   /** running challenges */
   challenges?: { id: string; start: string }[]
   /** finished challenges (trophies) */

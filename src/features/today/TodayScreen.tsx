@@ -1,8 +1,9 @@
+import { SkillToday } from '@/features/skills/SkillScreens'
 import { ChallengeToday } from '@/features/progress/ChallengeViews'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Play, RotateCcw, Timer } from 'lucide-react'
 import { useActivePlan, useCatalog, useProfile, useSettings } from '@/app/hooks'
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useEffect, type ReactNode } from 'react'
 import type { TodayCard } from '@/lib/types'
 import { DEFAULT_TODAY } from '@/features/profile/SettingsScreen'
 import { RankCard } from '@/features/progress/RankViews'
@@ -10,7 +11,7 @@ import { useBadges } from '@/features/progress/ProgressScreen'
 import { goTo } from '@/app/nav'
 import { Award, Flame, Utensils } from 'lucide-react'
 import { useNav } from '@/app/nav'
-import { db } from '@/db/db'
+import { db, saveSettings } from '@/db/db'
 import { todayKey } from '@/lib/id'
 import { isDeloadWeek } from '@/features/plan/generator'
 import { readinessScore } from '@/features/plan/progression'
@@ -195,8 +196,16 @@ export function TodayScreen() {
     nutrition: <NutritionMini />,
     badges: <NextBadge />,
     challenge: <ChallengeToday />,
+    skill: <SkillToday />,
   }
   const order = settings.todayCards ?? DEFAULT_TODAY
+  // show the new skill card once to people who customised their cards before it existed
+  useEffect(() => {
+    if (!settings.todayCards || (settings.cardsVersion ?? 1) >= 2) return
+    const list = settings.todayCards.filter((c) => c !== 'skill')
+    const at = list.indexOf('next') + 1
+    void saveSettings({ todayCards: [...list.slice(0, at), 'skill', ...list.slice(at)], cardsVersion: 2 })
+  }, [settings.todayCards, settings.cardsVersion])
   return (
     <Screen title={profile?.name ? `${greeting}, ${profile.name}` : greeting} right={<span className="flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--color-ember)_16%,transparent)] px-2.5 py-1 text-[15px] font-bold text-[color:var(--color-ember)]" aria-label={`Serie: ${streak} Wochen`}><Flame size={17} className={streak > 0 ? "fill-current" : ""} /><span className="num">{streak}</span></span>}>
       <p className="-mt-1 px-5 text-[15px] text-[color:var(--ink-2)]">{new Date().toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
