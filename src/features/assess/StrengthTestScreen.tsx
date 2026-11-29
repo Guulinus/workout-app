@@ -11,7 +11,7 @@ import { beep, keepAwake, speak } from '@/lib/device'
 import { haptic } from '@/lib/haptics'
 import { todayKey, uid } from '@/lib/id'
 import type { SessionExercise, Settings } from '@/lib/types'
-import { Button, Screen, Section, Stepper, cx } from '@/ui'
+import { Button, Portal, Screen, Section, Stepper, cx } from '@/ui'
 import { toast } from '@/ui/feedback'
 import { adaptPlan, experienceFrom, focusFrom, levelTarget, skillTips, stationScore, stationsFor, summarize, type Station, type StationResult, type TestLevel, type TestSummary } from './strengthTest'
 
@@ -19,6 +19,27 @@ const levelText = (l: TestLevel) => `${l.seconds ? `${l.seconds} Sekunden` : `${
 const EXP_DE = { beginner: 'Einsteiger', intermediate: 'Fortgeschritten', advanced: 'Erfahren' } as const
 
 type Phase = 'intro' | 'level' | 'fail' | 'rest' | 'done'
+
+/** Progress of a running test, kept on the device so closing the app does not lose it. */
+interface Saved {
+  si: number
+  li: number
+  results: StationResult[]
+  done: { ex: string; reps: number; seconds?: number }[]
+  startedAt: number
+  savedAt: number
+}
+const SAVE_KEY = 'forge-strength-test'
+function loadSaved(): Saved | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as Saved | null
+    // older than 2 days: start fresh
+    return s && Date.now() - s.savedAt < 2 * 86400000 ? s : null
+  } catch {
+    return null
+  }
+}
+const clearSaved = () => localStorage.removeItem(SAVE_KEY)
 
 export function StrengthTestScreen() {
   const profile = useProfile()
@@ -36,7 +57,8 @@ export function StrengthTestScreen() {
   const [restEnd, setRestEnd] = useState(0)
   const [now, setNow] = useState(Date.now())
   const [cam, setCam] = useState(false)
-  const [startedAt] = useState(Date.now())
+  const [startedAt, setStartedAt] = useState(Date.now())
+  const [saved, setSaved] = useState<Saved | null>(() => loadSaved())
   const [summary, setSummary] = useState<{ s: TestSummary; changes: string[] } | null>(null)
   const last = settings.strengthTests?.[settings.strengthTests.length - 1]
 
@@ -49,6 +71,24 @@ export function StrengthTestScreen() {
     void keepAwake(true)
     return () => void keepAwake(false)
   }, [phase])
+
+  // save the progress after every step
+  useEffect(() => {
+    if (phase === 'intro' || phase === 'done') return
+    const s: Saved = { si, li, results, done, startedAt, savedAt: Date.now() }
+    localStorage.setItem(SAVE_KEY, JSON.stringify(s))
+    setSaved(s)
+  }, [phase, si, li, results, done, startedAt])
+
+  const begin = (resume: Saved | null) => {
+    setSi(resume?.si ?? 0)
+    setLi(resume?.li ?? 0)
+    setResults(resume?.results ?? [])
+    setDone(resume?.done ?? [])
+    setStartedAt(resume?.startedAt ?? Date.now())
+    if (!resume) clearSaved()
+    setPhase('level')
+  }
 
   // rest countdown
   useEffect(() => {
@@ -110,6 +150,8 @@ export function StrengthTestScreen() {
   }
 
   async function finish(res: StationResult[]) {
+    clearSaved()
+    setSaved(null)
     const s = summarize(res, stations, todayKey())
     // save the sets as a normal session: ranks, records and XP update by themselves
     const byEx = new Map<string, SessionExercise>()
@@ -157,7 +199,14 @@ export function StrengthTestScreen() {
           ))}
         </Section>
         <p className="mx-6 mt-2 text-center text-[13px] text-[color:var(--ink-3)]">Gut aufwärmen. Nur saubere Wiederholungen zählen. Bei Schmerzen sofort aufhören.</p>
-        <div className="mx-4 mt-4"><Button className="w-full" onClick={() => setPhase('level')}>{last ? 'Test wiederholen' : 'Test starten'}</Button></div>
+        {saved ? (
+          <div className="mx-4 mt-4 space-y-2">
+            <Button className="w-full" onClick={() => begin(saved)}>Weitermachen: {stations[saved.si]?.name}, Stufe {saved.li + 1}</Button>
+            <Button variant="tinted" className="w-full" onClick={() => begin(null)}>Neu beginnen</Button>
+          </div>
+        ) : (
+          <div className="mx-4 mt-4"><Button className="w-full" onClick={() => begin(null)}>{last ? 'Test wiederholen' : 'Test starten'}</Button></div>
+        )}
         {last && <p className="mx-6 mt-2 text-center text-[13px] text-[color:var(--ink-3)]">Letzter Test am {new Date(`${last.date}T12:00:00`).toLocaleDateString('de-CH')}: {last.score} von 100.</p>}
       </Screen>
     )
@@ -221,9 +270,10 @@ export function StrengthTestScreen() {
   const left = Math.max(0, Math.ceil((restEnd - now) / 1000))
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--bg)]">
+    <Portal>
+    <div className="fixed inset-0 z-[65] flex flex-col bg-[var(--bg)]">
       <header className="pt-safe flex items-center justify-between px-3">
-        <button onClick={() => setPhase('intro')} aria-label="Test abbrechen" className="press mt-2 grid h-10 w-10 place-items-center rounded-full bg-[var(--fill)]"><X size={20} /></button>
+ <button onClick={() => { setPhase('intro'); toast('Zwischenstand gespeichert. Du kannst später weitermachen.') }} aria-label="Test pausieren" className="press mt-2 grid h-10 w-10 place-items-center rounded-full bg-[var(--fill)]"><X size={20} /></button>
         <div className="mt-2 text-center">
           <div className="text-[13px] text-[color:var(--ink-2)]">Station {si + 1} von {stations.length}</div>
           <div className="text-[17px] font-semibold">{st.name}</div>
@@ -254,13 +304,13 @@ export function StrengthTestScreen() {
             <Button className="mt-8 w-full max-w-xs" onClick={() => fail(failValue)}>Station abschliessen</Button>
           </motion.div>
         ) : (
-          <motion.div key={`${si}-${li}`} initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} className="flex flex-1 flex-col px-4 pt-4">
+          <motion.div key={`${si}-${li}`} initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} className="scroll-area flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-4">
             {ex && <ExerciseImage ex={ex} animate className="aspect-[3/2] w-full" rounded="rounded-[20px]" />}
             <div className="mt-4 text-[13px] font-medium text-[color:var(--ink-2)]">Stufe {li + 1} von {st.levels.length}</div>
             <h2 className="title-round text-[28px] font-bold leading-tight">{ex?.title}</h2>
             <div className="num mt-1 text-[20px] font-semibold text-[color:var(--accent)]">{levelText(lvl)}</div>
             {ex?.stepsDe?.[0] && <p className="mt-2 text-[15px] text-[color:var(--ink-2)]">{ex.stepsDe.slice(0, 2).join(' ')}</p>}
-            <div className="mt-auto space-y-2 pb-[calc(16px+var(--safe-bottom))]">
+            <div className="mt-auto space-y-2 pb-[calc(20px+var(--safe-bottom))] pt-4">
               <Button className="w-full" icon={Camera} onClick={() => setCam(true)}>Mit Kamera {lvl.seconds ? 'messen' : 'zählen'}</Button>
               <div className="flex gap-2">
                 <Button variant="tinted" className="flex-1" onClick={() => { setFailValue(Math.floor(levelTarget(lvl) / 2)); setPhase('fail') }}>Nicht geschafft</Button>
@@ -288,5 +338,6 @@ export function StrengthTestScreen() {
         />
       )}
     </div>
+    </Portal>
   )
 }
