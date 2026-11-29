@@ -16,7 +16,7 @@ import { toast } from '@/ui/feedback'
 import { AlternativesCard } from './AlternativesCard'
 import { fileToBitmap, preloadFoodModel, recognizeFood, type Guess } from './foodAi'
 import { AiError, SHARED_KEY, analyzeFoodPhoto, effectiveKey, toDataUrl, type AiItem, type AiResult } from './cloudAi'
-import { healthReport } from './health'
+import { healthReport, FREQUENCY } from './health'
 import { MEALS, fmt, forAmount, kcalFromMacros, makeEntry, mealForTime, sumEntries } from './nutrients'
 import { OffError, fetchByBarcode, searchProducts } from './off'
 
@@ -664,6 +664,23 @@ function HealthCard({ food }: { food: Food }) {
             {food.nova && <span className="rounded-[6px] bg-[var(--fill)] px-2 py-0.5 text-[13px] font-semibold">NOVA {food.nova}</span>}
           </div>
         </div>
+      </div>
+      <div className="border-t border-[color:var(--line)] px-4 py-3">
+        <div className="text-[13px] font-semibold text-[color:var(--ink-3)]">Wie oft essen?</div>
+        <div className="mt-0.5 text-[17px] font-bold" style={{ color: h.color }}>{h.advice.title}</div>
+        <div className="mt-2 flex gap-1">
+          {[...FREQUENCY].reverse().map((b, i) => {
+            const active = FREQUENCY.length - 1 - i === h.advice.step
+            return (
+              <div key={b.short} className="flex-1">
+                <div className="h-1.5 rounded-full transition-colors" style={{ background: active ? h.color : 'var(--fill)' }} />
+                <div className={`mt-1 text-center text-[11px] ${active ? 'font-semibold text-[color:var(--ink)]' : 'text-[color:var(--ink-3)]'}`}>{b.short}</div>
+              </div>
+            )
+          })}
+        </div>
+        <p className="mt-2 text-[14px] leading-snug text-[color:var(--ink-2)]">{h.advice.text}</p>
+        {h.advice.tip && <p className="mt-1.5 text-[14px] leading-snug text-[color:var(--ink-2)]">{h.advice.tip}</p>}
       </div>
       {(h.good.length > 0 || h.bad.length > 0) && (
         <div className="space-y-1.5 border-t border-[color:var(--line)] px-4 py-3 text-[15px]">

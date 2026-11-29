@@ -41,7 +41,40 @@ export const CONTROVERSIAL_ADDITIVES: Record<string, string> = {
   e955: 'Sucralose',
 }
 
+/** How often a product fits into a balanced diet, by score band (best first). */
+export const FREQUENCY = [
+  { min: 75, title: 'Täglich', short: 'Täglich', text: 'Kann jeden Tag gegessen werden und ist eine gute Basis für deine Ernährung.' },
+  { min: 60, title: 'Mehrmals pro Woche', short: 'Oft', text: 'Passt gut in eine ausgewogene Ernährung, gerne mehrmals pro Woche.' },
+  { min: 45, title: '1–2× pro Woche', short: 'Ab und zu', text: 'Ab und zu in Ordnung. Achte auf die Portionsgrösse und kombiniere es mit Gemüse oder Protein.' },
+  { min: 25, title: 'Höchstens 1× pro Woche', short: 'Selten', text: 'Eher ein Genuss als ein Grundnahrungsmittel. Kleine Portion, nicht jede Woche nötig.' },
+  { min: 0, title: 'Möglichst meiden', short: 'Meiden', text: 'Nur ausnahmsweise. Eine der gesünderen Alternativen unten ist die bessere Wahl.' },
+] as const
+
+export interface Advice {
+  /** index into FREQUENCY (0 = best) */
+  step: number
+  title: string
+  text: string
+  /** concrete hint based on what pulls the score down */
+  tip?: string
+}
+
+export function adviceFor(score: number, f: Food, bad: string[]): Advice {
+  const step = FREQUENCY.findIndex((b) => score >= b.min)
+  const b = FREQUENCY[step]
+  const n = f.per100
+  let tip: string | undefined
+  if (step >= 2) {
+    if (bad.includes('Viel Zucker') && n.sugar) tip = `100 g enthalten ${Math.round(n.sugar)} g Zucker, das ist rund ${Math.round((n.sugar / 50) * 100)} % der empfohlenen Tagesmenge (50 g).`
+    else if (bad.includes('Viel Salz') && n.salt) tip = `100 g enthalten ${n.salt.toFixed(1)} g Salz, das ist rund ${Math.round((n.salt / 5) * 100)} % der empfohlenen Tagesmenge (5 g).`
+    else if (bad.includes('Viele gesättigte Fette') && n.satFat) tip = `100 g enthalten ${Math.round(n.satFat)} g gesättigte Fette, das ist rund ${Math.round((n.satFat / 20) * 100)} % der Tagesmenge (20 g).`
+    else if (bad.some((x) => x.startsWith('Stark verarbeitet'))) tip = 'Stark verarbeitete Produkte machen weniger satt. Eine weniger verarbeitete Variante ist meist die bessere Wahl.'
+  }
+  return { step, title: b.title, text: b.text, tip }
+}
+
 export interface HealthReport {
+  advice: Advice
   score: number
   label: 'Ausgezeichnet' | 'Gut' | 'Mässig' | 'Schlecht'
   color: string
@@ -120,5 +153,5 @@ export function healthReport(f: Food): HealthReport {
   score = Math.max(0, Math.min(100, Math.round(score)))
   const label = score >= 75 ? 'Ausgezeichnet' : score >= 50 ? 'Gut' : score >= 25 ? 'Mässig' : 'Schlecht'
   const color = score >= 75 ? '#30b35a' : score >= 50 ? '#8bc34a' : score >= 25 ? '#f5a623' : '#ff453a'
-  return { score, label, color, good, bad, controversial }
+  return { score, label, color, good, bad, controversial, advice: adviceFor(score, f, bad) }
 }

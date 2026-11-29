@@ -92,3 +92,19 @@ describe('AI answer parsing', () => {
     expect(parseAiJson('Ich sehe kein Essen.')).toBeNull()
   })
 })
+
+import { adviceFor } from './health'
+describe('how often to eat', () => {
+  const food = (p: Partial<Food['per100']>): Food => ({ id: 'x', name: 'x', source: 'off', per100: { kcal: 300, protein: 5, carbs: 50, fat: 10, ...p } }) as Food
+  it('maps score bands to a frequency', () => {
+    expect(adviceFor(90, food({}), []).title).toBe('Täglich')
+    expect(adviceFor(65, food({}), []).title).toBe('Mehrmals pro Woche')
+    expect(adviceFor(50, food({}), []).title).toBe('1–2× pro Woche')
+    expect(adviceFor(30, food({}), []).title).toBe('Höchstens 1× pro Woche')
+    expect(adviceFor(10, food({}), []).title).toBe('Möglichst meiden')
+  })
+  it('explains sugar against the daily limit', () => {
+    const a = adviceFor(20, food({ sugar: 50 }), ['Viel Zucker'])
+    expect(a.tip).toContain('100 %')
+  })
+})
