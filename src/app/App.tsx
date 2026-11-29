@@ -1,3 +1,4 @@
+import { ChallengesScreen } from '@/features/progress/ChallengeViews'
 import { AnimatePresence, motion, useDragControls } from 'motion/react'
 import { Apple, Dumbbell, LineChart, Sun, UserRound, type LucideIcon } from 'lucide-react'
 import { useActivePlan, useApplyTheme, useCatalogStore, useProfile, useSettings } from './hooks'
@@ -92,6 +93,8 @@ function RouteView({ route, tab }: { route: Route; tab: Tab }) {
       return <ShoppingScreen />
     case 'badges':
       return <BadgesScreen />
+    case 'challenges':
+      return <ChallengesScreen />
     case 'records':
       return <RecordsScreen />
     case 'photos':

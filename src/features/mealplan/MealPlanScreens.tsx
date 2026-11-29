@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { useNav } from '@/app/nav'
 import { db } from '@/db/db'
 import { CATEGORY_DE, INGREDIENTS, RECIPES, TAG_DE, ingredient } from '@/data/recipes'
+import { STAPLES, chf, estimatePrice } from '@/data/prices'
 import { BASIC_FOODS } from '@/data/foods'
 import { todayKey, uid } from '@/lib/id'
 import type { Ingredient, Meal, PlanItem, Recipe, RecipeTag, ShopCategory, ShoppingItem } from '@/lib/types'
@@ -463,6 +464,24 @@ export function ShoppingScreen() {
     return CAT_ORDER.filter((c) => g.has(c)).map((c) => [c, g.get(c)!] as const)
   }, [items])
   const open = (items ?? []).filter((i) => !i.checked)
+  const [priceEdit, setPriceEdit] = useState<ShoppingItem | null>(null)
+  const [priceText, setPriceText] = useState('')
+  const priceOf = (i: ShoppingItem) => (i.price !== undefined ? { chf: i.price, own: true, staple: false } : (() => {
+    const e = estimatePrice(i.key, i.grams)
+    return e ? { chf: e.chf, own: false, staple: STAPLES.has(i.key), packs: e.packs } : undefined
+  })())
+  const cost = useMemo(() => {
+    let total = 0
+    let staples = 0
+    let unknown = 0
+    for (const i of open) {
+      const p = priceOf(i)
+      if (!p) unknown++
+      else if (p.staple) staples += p.chf
+      else total += p.chf
+    }
+    return { total, staples, unknown }
+  }, [open])
 
   const addManual = async () => {
     const name = text.trim()
@@ -472,6 +491,7 @@ export function ShoppingScreen() {
   }
   const share = async () => {
     const lines = groups.flatMap(([c, list]) => [`${CATEGORY_DE[c]}:`, ...list.filter((i) => !i.checked).map((i) => `- ${i.name}${i.grams ? ` ${formatAmount(i.grams, i.pieceG)}` : ''}`), ''])
+    if (cost.total > 0) lines.push(`Geschätzt: ${chf(cost.total)}`)
     const textOut = `Einkaufsliste\n\n${lines.join('\n')}`.trim()
     try {
       if (navigator.share) await navigator.share({ title: 'Einkaufsliste', text: textOut })
@@ -492,19 +512,68 @@ export function ShoppingScreen() {
         <Empty icon={ShoppingCart} title="Die Liste ist leer" text="Plane deine Woche und erstelle daraus die Einkaufsliste. Mengen werden automatisch zusammengezählt." action={<Button size="md" onClick={() => push({ name: 'mealPlan' })}>Zum Wochenplan</Button>} />
       )}
 
+      {open.length > 0 && (
+        <section className="enter mx-4 mt-4 rounded-[18px] bg-[var(--surface)] px-4 py-3.5 shadow-[var(--shadow-soft)]">
+          <div className="flex items-baseline justify-between">
+            <span className="text-[15px] text-[color:var(--ink-2)]">Geschätzte Kosten</span>
+            <span className="num text-[22px] font-bold">{chf(cost.total)}</span>
+          </div>
+          <p className="mt-1 text-[13px] leading-snug text-[color:var(--ink-3)]">
+            Richtpreise aus Schweizer Supermärkten, ganze Packungen.{cost.staples > 0 ? ` Vorräte wie Öl oder Gewürze (${chf(cost.staples)}) sind nicht eingerechnet.` : ''}{cost.unknown > 0 ? ` ${cost.unknown} ohne Preis.` : ''} Tippe auf einen Preis, um ihn anzupassen.
+          </p>
+        </section>
+      )}
+
       {groups.map(([c, list]) => (
         <Section key={c} title={CATEGORY_DE[c]}>
-          {list.map((i) => (
-            <button key={i.id} onClick={() => db.shopping.update(i.id, { checked: i.checked ? 0 : 1 })} className="group flex w-full items-center gap-3 pl-4 text-left active:bg-[var(--fill)]">
-              <span className={cx('grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 transition-colors', i.checked ? 'border-[color:var(--color-sage)] bg-[var(--color-sage)] text-white' : 'border-[color:var(--ink-3)]')}>{i.checked ? <Check size={14} strokeWidth={3} /> : null}</span>
-              <div className="flex min-h-[48px] min-w-0 flex-1 items-center gap-2 border-b border-[color:var(--line)] py-2 pr-4 group-last:border-b-0">
-                <span className={cx('min-w-0 flex-1 truncate text-[16px]', i.checked === 1 && 'text-[color:var(--ink-3)] line-through')}>{i.name}</span>
-                <span className="num shrink-0 text-[14px] text-[color:var(--ink-2)]">{formatAmount(i.grams, i.pieceG)}</span>
+          {list.map((i) => {
+            const p = priceOf(i)
+            return (
+              <div key={i.id} role="button" tabIndex={0} onClick={() => db.shopping.update(i.id, { checked: i.checked ? 0 : 1 })} className="group flex w-full cursor-pointer items-center gap-3 pl-4 text-left active:bg-[var(--fill)]">
+                <span className={cx('grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 transition-colors', i.checked ? 'border-[color:var(--color-sage)] bg-[var(--color-sage)] text-white' : 'border-[color:var(--ink-3)]')}>{i.checked ? <Check size={14} strokeWidth={3} /> : null}</span>
+                <div className="flex min-h-[48px] min-w-0 flex-1 items-center gap-2 border-b border-[color:var(--line)] py-2 pr-3 group-last:border-b-0">
+                  <span className="min-w-0 flex-1">
+                    <span className={cx('block truncate text-[16px]', i.checked === 1 && 'text-[color:var(--ink-3)] line-through')}>{i.name}</span>
+                    <span className="num block text-[13px] text-[color:var(--ink-3)]">{formatAmount(i.grams, i.pieceG)}{p && 'packs' in p && p.packs && p.packs > 1 ? `, ${p.packs} Packungen` : ''}{p?.staple ? ', Vorrat' : ''}</span>
+                  </span>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setPriceEdit(i)
+                      setPriceText(p ? p.chf.toFixed(2) : '')
+                    }}
+                    className={cx('press num shrink-0 rounded-full px-2.5 py-1 text-[14px] font-semibold', p ? (p.staple ? 'text-[color:var(--ink-3)]' : 'bg-[var(--fill)] text-[color:var(--ink)]') : 'bg-[var(--fill)] text-[color:var(--accent)]')}
+                  >
+                    {p ? `${p.chf.toFixed(2)}${p.own ? ' ✎' : ''}` : '+ Preis'}
+                  </button>
+                </div>
               </div>
-            </button>
-          ))}
+            )
+          })}
         </Section>
       ))}
+
+      <Sheet open={!!priceEdit} onClose={() => setPriceEdit(null)} title={priceEdit ? `Preis für ${priceEdit.name}` : ''}>
+        <div className="overflow-hidden rounded-[14px] bg-[var(--surface)]">
+          <TextField label="Preis" type="text" inputMode="decimal" value={priceText} onChange={setPriceText} suffix="CHF" placeholder="0.00" />
+        </div>
+        <p className="mt-2 px-1 text-[13px] text-[color:var(--ink-3)]">Gilt für die ganze Menge auf der Liste.</p>
+        <div className="mt-4 flex gap-2">
+          {priceEdit?.price !== undefined && (
+            <Button variant="tinted" className="flex-1" onClick={async () => { await db.shopping.update(priceEdit.id, { price: undefined }); setPriceEdit(null) }}>Richtpreis</Button>
+          )}
+          <Button
+            className="flex-1"
+            onClick={async () => {
+              const v = parseFloat(priceText.replace(',', '.'))
+              if (priceEdit && Number.isFinite(v) && v >= 0) await db.shopping.update(priceEdit.id, { price: Math.round(v * 100) / 100 })
+              setPriceEdit(null)
+            }}
+          >
+            Speichern
+          </Button>
+        </div>
+      </Sheet>
 
       {items && items.some((i) => i.checked) && (
         <div className="mx-4 mt-4">

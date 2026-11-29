@@ -14,7 +14,7 @@ export interface Curated {
   easier?: string
   harder?: string
   core?: boolean
-  camera?: 'pushup' | 'squat'
+  camera?: 'pushup' | 'squat' | 'situp' | 'jack'
   steps?: string[]
   mistakes?: string[]
 }
@@ -190,7 +190,13 @@ export const CURATED: Record<string, Curated> = {
     steps: ['Rückenlage, unteren Rücken in den Boden drücken.', 'Schultern und Beine leicht anheben, Arme nach hinten.', 'Halten, ohne dass der Rücken abhebt.'] },
   custom_bird_dog: { de: 'Bird Dog', pattern: 'core', load: 'bodyweight',
     steps: ['Vierfüsslerstand.', 'Gegengleich einen Arm nach vorne und ein Bein nach hinten strecken.', '2 Sekunden halten, Becken bleibt ruhig.', 'Seite wechseln.'] },
-  Crunches: { de: 'Crunches', pattern: 'core', load: 'bodyweight', avoid: ['back'] },
+  Crunches: { de: 'Crunches', pattern: 'core', load: 'bodyweight', avoid: ['back'], camera: 'situp' },
+  'Sit-Up': { de: 'Sit-ups', pattern: 'core', load: 'bodyweight', avoid: ['back'], camera: 'situp',
+    steps: ['Auf den Rücken legen, Knie gebeugt, Füsse am Boden.', 'Hände an die Schläfen oder vor der Brust kreuzen.', 'Oberkörper kontrolliert aufrollen, bis er fast senkrecht ist.', 'Langsam wieder ablegen.'],
+    mistakes: ['Mit den Händen am Kopf ziehen.', 'Mit Schwung hochreissen.'] },
+  Star_Jump: { de: 'Hampelmann', pattern: 'core', load: 'bodyweight', avoid: ['knee'], camera: 'jack',
+    steps: ['Aufrecht stehen, Beine geschlossen, Arme an der Seite.', 'Springen und gleichzeitig Beine grätschen und Arme über den Kopf führen.', 'Zurückspringen in die Ausgangsposition.'],
+    mistakes: ['Arme nur halb hoch.', 'Auf den Fersen landen statt auf dem Vorfuss.'] },
   Reverse_Crunch: { de: 'Reverse Crunch', pattern: 'core', load: 'bodyweight' },
   Hanging_Leg_Raise: { de: 'Beinheben hängend', pattern: 'core', requires: ['pullupbar'], load: 'bodyweight' },
   Flat_Bench_Lying_Leg_Raise: { de: 'Beinheben liegend', pattern: 'core', load: 'bodyweight', avoid: ['back'] },

@@ -90,7 +90,7 @@ export interface Exercise extends RawExercise {
   /** Core lift = stays the same over a whole block */
   core?: boolean
   /** Can be counted with the camera */
-  camera?: 'pushup' | 'squat'
+  camera?: 'pushup' | 'squat' | 'situp' | 'jack'
   curated: boolean
   /** Custom exercise created by the user */
   custom?: boolean
@@ -187,7 +187,8 @@ export interface Session {
 
 // ---------- Settings ----------
 export type ThemeMode = 'auto' | 'light' | 'dark'
-export type TodayCard = 'rings' | 'next' | 'rank' | 'readiness' | 'nutrition' | 'badges'
+export type DayKind = 'training' | 'rest'
+export type TodayCard = 'rings' | 'next' | 'rank' | 'readiness' | 'nutrition' | 'badges' | 'challenge'
 export interface Settings {
   id: 'app'
   theme: ThemeMode
@@ -217,6 +218,16 @@ export interface Settings {
   /** cards on the Today screen, in order (missing = hidden) */
   todayCards?: TodayCard[]
   waterGoalMl: number
+  /** adapt calories/carbs to training and rest days (default on) */
+  dayCycling?: boolean
+  /** how much more/less on training/rest days in % (default 10) */
+  cyclePct?: number
+  /** running challenges */
+  challenges?: { id: string; start: string }[]
+  /** finished challenges (trophies) */
+  challengesDone?: { id: string; date: string }[]
+  /** manual day type per date (YYYY-MM-DD) */
+  dayKinds?: Record<string, DayKind>
   kcalTarget?: number
   proteinTarget?: number
   carbsTarget?: number
@@ -345,6 +356,8 @@ export interface ShoppingItem {
   category: ShopCategory
   checked: 0 | 1
   manual?: boolean
+  /** own price in CHF (overrides the reference price) */
+  price?: number
 }
 
 // ---------- Progress ----------

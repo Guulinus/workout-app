@@ -27,6 +27,7 @@ export type Route =
   | { name: 'recipeEdit'; id?: string; copyOf?: string }
   | { name: 'shopping' }
   | { name: 'badges' }
+  | { name: 'challenges' }
   | { name: 'records' }
   | { name: 'photos' }
   | { name: 'timer' }

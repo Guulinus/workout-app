@@ -26,6 +26,9 @@ export const ISSUES: Record<string, string> = {
   knees_in: 'Knie nach aussen drücken',
   partial: 'Volle Bewegung ausführen',
   tempo: 'Langsamer und kontrolliert',
+  arms_up: 'Arme ganz nach oben',
+  legs_wide: 'Beine weiter auseinander',
+  situp_high: 'Oberkörper weiter aufrichten',
 }
 
 export interface RepResult {
@@ -46,6 +49,8 @@ export interface Output {
   bad?: number[]
   /** true while a hold (plank) is counted */
   holding?: boolean
+  /** the last counted rep was taken back (it was the walk out of the picture) */
+  undo?: boolean
 }
 
 export interface Summary {
@@ -53,30 +58,184 @@ export interface Summary {
   seconds: number
   score: number
   issues: Record<string, number>
+  /** movements that looked like reps but were left out (setup, stopping) */
+  ignored: number
 }
 
+interface RepRecord {
+  t: number
+  amp: number
+  duration: number
+  score: number
+  issues: string[]
+  bottomT?: number
+}
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b)
+  return s[Math.floor(s.length / 2)] ?? 0
+}
+
+/** Points used to tell whether the person is moving around or holding still. */
+const MOTION_POINTS = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26]
+/** Below this speed (torso lengths per second) the person counts as still. */
+const STILL_SPEED = 0.35
+/** How long you hold still in the start position before reps count. */
+const SETTLE_MS = 500
+
+/**
+ * Base class. Besides counting it guards against movements that are not reps:
+ * - Setup: reps only count after you held still in the start position for a moment
+ *   (walking to your spot or lying down on the bench does not count).
+ * - First rep: for body tracking the first movement must be confirmed by a second,
+ *   similar one (positioning your elbows on the bench does not count).
+ * - Stopping: a rep right before you leave the picture is taken back, and an odd
+ *   last rep (much bigger, smaller or slower than the others) is left out at the end.
+ */
 export abstract class Analyzer {
   abstract readonly kind: 'reps' | 'hold'
   abstract readonly needs: 'pose' | 'face'
-  count = 0
   seconds = 0
-  protected scores: number[] = []
   protected issueCount: Record<string, number> = {}
+  protected reps: RepRecord[] = []
+  /** require a second, similar movement before the first one counts */
+  protected confirmFirst = true
+  armed = false
+  ignored = 0
+  private pending: RepRecord | null = null
+  private stillSince = 0
+  private lostSince = 0
+  private status: Status = 'searching'
+  private hist: { t: number; pts: (readonly [number, number] | null)[]; torso: number }[] = []
 
+  get count() {
+    return this.reps.length
+  }
+
+  /** Analyzer-specific logic. Call `step` from outside. */
   abstract process(f: FrameInput): Output
 
-  protected finishRep(issues: string[], ev?: RepEvent): RepResult {
+  step(f: FrameInput): Output {
+    if (this.kind === 'hold') return this.process(f)
+    this.track(f)
+    const wasSearching = this.status === 'searching'
+    const o = this.process(f)
+    this.status = o.status
+    // walking out of the picture (to stop the recording) right after a "rep": take it back
+    const last = this.reps[this.reps.length - 1]
+    if (this.needs === 'pose' && o.status === 'searching' && !wasSearching && last && f.t - last.t < 1200 && !o.rep) {
+      this.reps.pop()
+      this.ignored++
+      o.undo = true
+    }
+    if (!this.armed && o.status !== 'searching' && this.needs === 'pose') o.hint = 'Startposition einnehmen und kurz ruhig halten'
+    if (this.armed && this.pending && !o.hint) o.hint = undefined
+    return o
+  }
+
+  private track(f: FrameInput) {
+    const t = f.t
+    if (this.pending && t - this.pending.t > 8000) {
+      // a first movement that was never repeated was part of the setup
+      this.pending = null
+      this.ignored++
+    }
+    if (this.needs === 'face') {
+      // face tracking calibrates in the still top position, that is the settle phase
+      this.armed = this.status === 'ready'
+      return
+    }
+    const lm = f.pose
+    if (!lm || this.status === 'searching') {
+      this.lostSince ||= t
+      if (t - this.lostSince > 2000) {
+        this.armed = false
+        this.stillSince = 0
+      }
+    } else this.lostSince = 0
+    if (!lm) return
+
+    const torso = Math.max(
+      0.05,
+      ...([[11, 23], [12, 24]] as const).filter(([a, b]) => vis(lm[a]) >= 0.5 && vis(lm[b]) >= 0.5).map(([a, b]) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y)),
+    )
+    const pts = MOTION_POINTS.map((i) => (vis(lm[i]) >= 0.5 ? ([lm[i].x, lm[i].y] as const) : null))
+    this.hist.push({ t, pts, torso })
+    while (this.hist.length > 2 && this.hist[1].t <= t - 250) this.hist.shift()
+    if (this.armed) return
+    const old = this.hist[0]
+    const dt = t - old.t
+    if (dt < 150) return
+    let sum = 0
+    let n = 0
+    pts.forEach((p, k) => {
+      const q = old.pts[k]
+      if (p && q) {
+        sum += Math.hypot(p[0] - q[0], p[1] - q[1])
+        n++
+      }
+    })
+    const speed = n >= 3 ? (sum / n / torso / dt) * 1000 : Infinity
+    if (this.status !== 'searching' && speed < STILL_SPEED) {
+      this.stillSince ||= t
+      if (t - this.stillSince >= SETTLE_MS) this.armed = true
+    } else this.stillSince = 0
+  }
+
+  protected finishRep(issues: string[], ev?: RepEvent): RepResult | undefined {
     const score = Math.max(40, 100 - issues.length * 25)
-    this.count++
-    this.scores.push(score)
-    for (const i of issues) this.issueCount[i] = (this.issueCount[i] ?? 0) + 1
-    return { score, issues, bottomT: ev ? ev.t - ev.duration / 2 : undefined }
+    const rec: RepRecord = { t: ev?.t ?? 0, amp: ev ? Math.abs(ev.peak - ev.start) : 0, duration: ev?.duration ?? 0, score, issues, bottomT: ev ? ev.t - ev.duration / 2 : undefined }
+    if (!this.armed) {
+      this.ignored++
+      return undefined
+    }
+    if (this.confirmFirst && this.needs === 'pose' && !this.reps.length) {
+      const p = this.pending
+      if (!p) {
+        this.pending = rec
+        return undefined
+      }
+      if (!similar(p, rec)) {
+        // keep the bigger movement as candidate: real reps are bigger than adjusting
+        this.ignored++
+        this.pending = p.amp > rec.amp ? p : rec
+        return undefined
+      }
+      this.reps.push(p)
+      this.pending = null
+    }
+    this.reps.push(rec)
+    return { score, issues, bottomT: rec.bottomT }
+  }
+
+  /** Final reps: leaves out an odd first or last movement (setup / stopping). */
+  protected finalReps(): RepRecord[] {
+    let reps = [...this.reps]
+    if (!reps.length && this.pending) reps = [this.pending]
+    if (reps.length >= 3) {
+      const amp = median(reps.map((r) => r.amp))
+      const dur = median(reps.map((r) => r.duration))
+      const odd = (r: RepRecord) => r.duration > dur * 2.5 || (this.needs === 'pose' && amp > 0 && (r.amp < amp * 0.5 || r.amp > amp * 1.7))
+      if (odd(reps[0])) reps.shift()
+      if (reps.length >= 3 && odd(reps[reps.length - 1])) reps.pop()
+    }
+    return reps
   }
 
   summary(): Summary {
-    const score = this.scores.length ? Math.round(this.scores.reduce((a, b) => a + b, 0) / this.scores.length) : 0
-    return { reps: this.count, seconds: Math.round(this.seconds), score, issues: { ...this.issueCount } }
+    const reps = this.finalReps()
+    const issues: Record<string, number> = { ...this.issueCount }
+    for (const r of reps) for (const i of r.issues) issues[i] = (issues[i] ?? 0) + 1
+    const score = reps.length ? Math.round(reps.reduce((a, r) => a + r.score, 0) / reps.length) : 0
+    const dropped = this.reps.length + (this.pending && !this.reps.length ? 1 : 0) - reps.length
+    return { reps: reps.length, seconds: Math.round(this.seconds), score, issues, ignored: this.ignored + Math.max(0, dropped) }
   }
+}
+
+function similar(a: RepRecord, b: RepRecord): boolean {
+  const ampOk = a.amp >= b.amp * 0.6 && b.amp >= a.amp * 0.6
+  const durOk = a.duration < b.duration * 3 && b.duration < a.duration * 3
+  return ampOk && durOk
 }
 
 /** Hip tolerance (fraction of body length). Generous, because a phone on the floor films from below. */
@@ -403,6 +562,82 @@ export class GenericAnalyzer extends Analyzer {
 }
 
 // ---------------------------------------------------------------------------
+// Sit-ups and crunches, filmed from the side: torso angle against the floor
+// ---------------------------------------------------------------------------
+export class SitupAnalyzer extends Analyzer {
+  readonly kind = 'reps' as const
+  readonly needs = 'pose' as const
+  private torso = new Smoother(0.4)
+  private counter = new AdaptiveCounter(14, 5000, 500)
+  private amps: number[] = []
+
+  process(f: FrameInput): Output {
+    const lm = f.pose
+    if (!lm) return { status: 'searching', hint: 'Handy seitlich hinstellen, ganzer Körper im Bild' }
+    const b = side(lm, bestSide(lm))
+    if (vis(b.shoulder) < 0.5 || vis(b.hip) < 0.5) return { status: 'searching', hint: 'Schulter und Hüfte müssen sichtbar sein' }
+    const a = this.torso.push(fromHorizontal(b.shoulder, b.hip, f.aspect))
+    const ev = this.counter.update(a, f.t)
+    let rep: RepResult | undefined
+    if (ev) {
+      const amp = Math.abs(ev.peak - ev.start)
+      this.amps.push(amp)
+      const issues: string[] = []
+      if (this.amps.length >= 3 && amp < median(this.amps) * 0.65) issues.push('situp_high')
+      if (ev.duration < 300) issues.push('tempo')
+      rep = this.finishRep(issues, ev)
+    }
+    return { status: 'ready', rep }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Jumping jacks, filmed from the front: arms over the head + feet apart
+// ---------------------------------------------------------------------------
+export class JackAnalyzer extends Analyzer {
+  readonly kind = 'reps' as const
+  readonly needs = 'pose' as const
+  private open = new Smoother(0.5)
+  private counter = new ThresholdCounter(0.62, 0.35, false, 300)
+  private maxArm = 0
+  private maxLeg = 0
+
+  process(f: FrameInput): Output {
+    const lm = f.pose
+    if (!visible(lm, [P.lShoulder, P.rShoulder, P.lHip, P.rHip, P.lWrist, P.rWrist], 0.4) || !visible(lm, [P.lAnkle, P.rAnkle], 0.3)) {
+      return { status: 'searching', hint: 'Von vorne filmen, Kopf bis Füsse im Bild' }
+    }
+    const l = lm!
+    const shoulderY = (l[P.lShoulder].y + l[P.rShoulder].y) / 2
+    const hipY = (l[P.lHip].y + l[P.rHip].y) / 2
+    const torso = Math.max(0.05, hipY - shoulderY)
+    const wristY = (l[P.lWrist].y + l[P.rWrist].y) / 2
+    const shoulderW = Math.max(0.03, Math.abs(l[P.lShoulder].x - l[P.rShoulder].x))
+    const ankleW = Math.abs(l[P.lAnkle].x - l[P.rAnkle].x)
+    // arms: 0 = hands at the hips, 1 = hands clearly above the head
+    const arm = Math.max(0, Math.min(1, ((hipY - wristY) / torso) / 1.8))
+    // legs: 0 = feet together, 1 = feet about two shoulder widths apart
+    const leg = Math.max(0, Math.min(1, (ankleW / shoulderW - 0.8) / 1.2))
+    const v = this.open.push((arm + leg) / 2)
+    if (this.counter.phase === 'down') {
+      this.maxArm = Math.max(this.maxArm, arm)
+      this.maxLeg = Math.max(this.maxLeg, leg)
+    }
+    const ev = this.counter.update(v, f.t)
+    let rep: RepResult | undefined
+    if (ev) {
+      const issues: string[] = []
+      if (this.maxArm < 0.8) issues.push('arms_up')
+      if (this.maxLeg < 0.45) issues.push('legs_wide')
+      rep = this.finishRep(issues, ev)
+      this.maxArm = 0
+      this.maxLeg = 0
+    }
+    return { status: 'ready', rep }
+  }
+}
+
+// ---------------------------------------------------------------------------
 export type PushupMode = 'face' | 'side'
 
 export function createAnalyzer(ex: Exercise, pushupMode: PushupMode = 'face'): Analyzer {
@@ -411,6 +646,8 @@ export function createAnalyzer(ex: Exercise, pushupMode: PushupMode = 'face'): A
     if (/plank|side_bridge|hollow|push_up_to_side/i.test(ex.id) || /stütz|plank/i.test(ex.title)) return new PlankAnalyzer()
     return new HoldAnalyzer()
   }
+  if (ex.camera === 'situp') return new SitupAnalyzer()
+  if (ex.camera === 'jack') return new JackAnalyzer()
   if (ex.camera === 'squat' || ex.pattern === 'squat' || ex.pattern === 'lunge') return new SquatAnalyzer()
   return new GenericAnalyzer(groupFor(ex.pattern))
 }
@@ -423,6 +660,8 @@ export function setupHint(ex: Exercise, mode: PushupMode): string {
       : 'Stell das Handy seitlich ca. 2 m entfernt auf den Boden, sodass dein ganzer Körper von der Seite zu sehen ist. So prüft die App auch Hüfte und Tiefe.'
   if (ex.camera === 'squat' || ex.pattern === 'squat' || ex.pattern === 'lunge')
     return 'Stell das Handy 2–3 m entfernt auf, von vorne oder von der Seite. Kopf bis Füsse müssen im Bild sein. Bleib zu Beginn kurz aufrecht stehen.'
+  if (ex.camera === 'situp') return 'Stell das Handy seitlich ca. 2 m entfernt auf den Boden, sodass Kopf bis Füsse zu sehen sind. Leg dich hin und bleib kurz ruhig liegen, dann geht es los.'
+  if (ex.camera === 'jack') return 'Stell das Handy 2–3 m vor dich, Kopf bis Füsse im Bild. Steh kurz ruhig mit geschlossenen Beinen, dann loslegen.'
   if (ex.load === 'time') return 'Stell das Handy seitlich auf, sodass dein ganzer Körper zu sehen ist. Die Zeit läuft nur, solange du richtig in Position bist.'
-  return 'Stell das Handy so auf, dass dein ganzer Körper zu sehen ist, ca. 2–3 m entfernt. Die App erkennt die Bewegung selbst und zählt mit.'
+  return 'Stell das Handy so auf, dass dein ganzer Körper zu sehen ist, ca. 2–3 m entfernt. Geh in die Startposition und halte kurz still: Einrichten (z. B. Ellbogen auf der Bank positionieren) zählt nicht mit.'
 }

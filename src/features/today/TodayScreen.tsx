@@ -1,3 +1,4 @@
+import { ChallengeToday } from '@/features/progress/ChallengeViews'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Play, RotateCcw, Timer } from 'lucide-react'
 import { useActivePlan, useCatalog, useProfile, useSettings } from '@/app/hooks'
@@ -83,7 +84,7 @@ export function TodayScreen() {
   const sessions = useLiveQuery(() => db.sessions.where('startedAt').aboveOrEqual(weekStart - 7 * 86400000 * 12).toArray(), [weekStart])
   const r = useLiveQuery(() => db.readiness.get(todayKey()), [])
   const food = useDayTotals(todayKey()).totals
-  const targets = useTargets()
+  const targets = useTargets(todayKey())
 
   const thisWeek = (sessions ?? []).filter((s) => s.startedAt >= weekStart && s.endedAt)
   const goalDays = profile?.daysPerWeek ?? 3
@@ -193,6 +194,7 @@ export function TodayScreen() {
     rank: <RankCard />,
     nutrition: <NutritionMini />,
     badges: <NextBadge />,
+    challenge: <ChallengeToday />,
   }
   const order = settings.todayCards ?? DEFAULT_TODAY
   return (
@@ -205,7 +207,7 @@ export function TodayScreen() {
 }
 
 function NutritionMini() {
-  const t = useTargets()
+  const t = useTargets(todayKey())
   const food = useDayTotals(todayKey()).totals
   const pct = (v: number, max: number) => `${Math.min(100, Math.round((v / Math.max(1, max)) * 100))}%`
   return (

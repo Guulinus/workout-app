@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { motion } from 'motion/react'
-import { AlertTriangle, Barcode, BookOpen, Check, CalendarRange, Camera, ChevronLeft, ChevronRight, Droplet, Heart, ImagePlus, Loader2, Minus, Plus, Search, ShoppingCart, Sparkles, Target, Trash2, X, Zap } from 'lucide-react'
+import { AlertTriangle, Barcode, Dumbbell, Moon, BookOpen, Check, CalendarRange, Camera, ChevronLeft, ChevronRight, Droplet, Heart, ImagePlus, Loader2, Minus, Plus, Search, ShoppingCart, Sparkles, Target, Trash2, X, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -9,15 +9,16 @@ import { BASIC_FOODS } from '@/data/foods'
 import { DISHES } from '@/data/dishes'
 import { todayKey, uid } from '@/lib/id'
 import { macroTargets } from '@/lib/tdee'
-import type { Food, FoodEntry, Meal } from '@/lib/types'
-import { Button, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, cx } from '@/ui'
+import type { DayKind, Food, FoodEntry, Meal, Settings } from '@/lib/types'
+import { Button, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, Toggle, cx } from '@/ui'
+import { useWorkout } from '@/features/workout/workoutStore'
 import { BarcodeScanner } from './BarcodeScanner'
 import { toast } from '@/ui/feedback'
 import { AlternativesCard } from './AlternativesCard'
 import { fileToBitmap, preloadFoodModel, recognizeFood, type Guess } from './foodAi'
 import { AiError, SHARED_KEY, analyzeFoodPhoto, effectiveKey, toDataUrl, type AiItem, type AiResult } from './cloudAi'
 import { healthReport, FREQUENCY } from './health'
-import { MEALS, fmt, forAmount, kcalFromMacros, makeEntry, mealForTime, sumEntries } from './nutrients'
+import { MEALS, dayTargets, fmt, forAmount, kcalFromMacros, makeEntry, mealForTime, sumEntries } from './nutrients'
 import { OffError, fetchByBarcode, searchProducts } from './off'
 
 const MACROS = [
@@ -40,17 +41,74 @@ function dateLabel(date: string): string {
   return new Date(`${date}T12:00:00`).toLocaleDateString('de-CH', { weekday: 'short', day: 'numeric', month: 'short' })
 }
 
-export function useTargets() {
+/**
+ * Daily targets. With a date, they follow the day type (training or rest day)
+ * when "Trainings- und Ruhetage" is switched on.
+ */
+export function useTargets(date?: string) {
   const s = useSettings()
   const profile = useProfile()
   const fallback = profile ? macroTargets(profile) : { kcal: 2200, protein: 120, carbs: 250, fat: 70 }
-  return {
+  const base = {
     kcal: s.kcalTarget ?? fallback.kcal,
     protein: s.proteinTarget ?? fallback.protein,
     carbs: s.carbsTarget ?? fallback.carbs,
     fat: s.fatTarget ?? fallback.fat,
     water: s.waterGoalMl,
   }
+  const kind = useDayKind(date)
+  if (!date || s.dayCycling === false || !kind) return { ...base, kind: undefined, base }
+  return { ...dayTargets(base, kind.kind, s.cyclePct ?? 10), kind: kind.kind, auto: kind.auto, base }
+}
+
+/** Training day if a workout was done (or is running) that day, otherwise rest day. Can be overridden per day. */
+export function useDayKind(date?: string): { kind: DayKind; auto: boolean } | undefined {
+  const s = useSettings()
+  const running = useWorkout((w) => w.session)
+  const trained = useLiveQuery(async () => {
+    if (!date) return false
+    const from = new Date(`${date}T00:00:00`).getTime()
+    return (await db.sessions.where('startedAt').between(from, from + 86400000).count()) > 0
+  }, [date])
+  if (!date || trained === undefined) return undefined
+  const manual = s.dayKinds?.[date]
+  if (manual) return { kind: manual, auto: false }
+  const active = !!running && todayKey(new Date(running.startedAt)) === date
+  return { kind: trained || active ? 'training' : 'rest', auto: true }
+}
+
+export async function setDayKind(date: string, kind: DayKind | undefined, current: Settings) {
+  const next = { ...(current.dayKinds ?? {}) }
+  if (kind) next[date] = kind
+  else delete next[date]
+  // keep only the last 60 days
+  const keys = Object.keys(next).sort()
+  for (const k of keys.slice(0, Math.max(0, keys.length - 60))) delete next[k]
+  await saveSettings({ dayKinds: next })
+}
+
+function DayKindChip({ date }: { date: string }) {
+  const s = useSettings()
+  const t = useTargets(date)
+  if (!t.kind) return null
+  const training = t.kind === 'training'
+  const diff = t.kcal - t.base.kcal
+  const toggle = () => {
+    const next: DayKind = training ? 'rest' : 'training'
+    // back to automatic when the manual choice equals what the app would pick
+    void setDayKind(date, next, s)
+  }
+  return (
+    <button onClick={toggle} className="press mx-4 mt-3 flex w-[calc(100%-2rem)] items-center gap-3 rounded-[16px] bg-[var(--surface)] px-4 py-3 text-left shadow-[var(--shadow-soft)]">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full" style={{ background: `color-mix(in srgb, ${training ? 'var(--accent)' : 'var(--color-sky)'} 16%, transparent)`, color: training ? 'var(--accent)' : 'var(--color-sky)' }}>
+        {training ? <Dumbbell size={18} /> : <Moon size={18} />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-semibold">{training ? 'Trainingstag' : 'Ruhetag'} <span className="num font-normal text-[color:var(--ink-2)]">{diff >= 0 ? '+' : '−'}{fmt(Math.abs(diff))} kcal</span></span>
+        <span className="block text-[13px] text-[color:var(--ink-3)]">{training ? 'Mehr Kohlenhydrate für Energie und Erholung.' : 'Etwas weniger Kohlenhydrate, Protein bleibt gleich.'} {t.auto ? 'Automatisch erkannt.' : 'Von dir festgelegt.'} Tippen zum Wechseln.</span>
+      </span>
+    </button>
+  )
 }
 
 export function useDayTotals(date: string) {
@@ -135,7 +193,7 @@ export function NutritionScreen() {
   const push = useNav((s) => s.push)
   const [date, setDate] = useState(todayKey())
   const { entries, totals } = useDayTotals(date)
-  const t = useTargets()
+  const t = useTargets(date)
   const [edit, setEdit] = useState<FoodEntry | null>(null)
   const byMeal = useMemo(() => {
     const m: Record<Meal, FoodEntry[]> = { breakfast: [], lunch: [], dinner: [], snack: [] }
@@ -164,6 +222,7 @@ export function NutritionScreen() {
           {MACROS.map((m) => <MacroBar key={m.key} label={m.key === 'carbs' ? 'Kohlenh.' : m.label} value={totals[m.key]} target={t[m.key]} color={m.color} />)}
         </div>
       </section>
+      <DayKindChip date={date} />
 
       <div className="mx-4 mt-4 grid grid-cols-3 gap-2.5">
         {([['barcode', Barcode, 'Barcode', 'var(--color-sage)'], ['photo', Camera, 'Foto', 'var(--color-sky)'], ['search', Search, 'Suchen', 'var(--color-ember)']] as const).map(([mode, Icon, label, color]) => (
@@ -794,6 +853,9 @@ export function NutritionGoalsScreen() {
   const profile = useProfile()
   const t = useTargets()
   const kcalMacros = kcalFromMacros(t.protein, t.carbs, t.fat)
+  const pct = s.cyclePct ?? 10
+  const train = dayTargets(t, 'training', pct)
+  const rest = dayTargets(t, 'rest', pct)
   return (
     <Screen title="Ziele" back="Ernährung">
       <Section footer={`Aus den Makros ergeben sich ${fmt(kcalMacros)} kcal.`}>
@@ -801,6 +863,12 @@ export function NutritionGoalsScreen() {
         <div className="flex items-center justify-between px-4 py-2.5"><span>Protein</span><Stepper value={t.protein} step={5} min={20} max={400} format={(v) => `${v} g`} onChange={(v) => saveSettings({ proteinTarget: v })} /></div>
         <div className="flex items-center justify-between px-4 py-2.5"><span>Kohlenhydrate</span><Stepper value={t.carbs} step={10} min={0} max={800} format={(v) => `${v} g`} onChange={(v) => saveSettings({ carbsTarget: v })} /></div>
         <div className="flex items-center justify-between px-4 py-2.5"><span>Fett</span><Stepper value={t.fat} step={5} min={10} max={300} format={(v) => `${v} g`} onChange={(v) => saveSettings({ fatTarget: v })} /></div>
+      </Section>
+      <Section title="Trainings- und Ruhetage" footer={s.dayCycling === false ? 'Jeden Tag gilt dasselbe Ziel.' : `An Trainingstagen ${fmt(train.kcal)} kcal (${fmt(train.carbs)} g Kohlenhydrate), an Ruhetagen ${fmt(rest.kcal)} kcal (${fmt(rest.carbs)} g). Protein und Fett bleiben gleich. Ein Tag zählt als Trainingstag, sobald du ein Training machst. Im Tagebuch kannst du es pro Tag ändern.`}>
+        <Row title="An Training anpassen" right={<Toggle label="An Training anpassen" checked={s.dayCycling !== false} onChange={(v) => saveSettings({ dayCycling: v })} />} />
+        {s.dayCycling !== false && (
+          <div className="flex items-center justify-between px-4 py-2.5"><span>Unterschied</span><Stepper value={pct} step={5} min={5} max={25} format={(v) => `±${v} %`} onChange={(v) => saveSettings({ cyclePct: v })} /></div>
+        )}
       </Section>
       <Section>
         <div className="flex items-center justify-between px-4 py-2.5"><span>Wasser</span><Stepper value={s.waterGoalMl} step={250} min={1000} max={6000} format={(v) => `${fmt(v / 1000, 2)} l`} onChange={(v) => saveSettings({ waterGoalMl: v })} /></div>

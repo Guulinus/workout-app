@@ -1,3 +1,4 @@
+import { toast } from '@/ui/feedback'
 import { AnimatePresence, motion } from 'motion/react'
 import { Camera, Check, RefreshCw, ShieldCheck, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -225,7 +226,7 @@ export function CameraCounter({
         }
         const lum = needsFace ? luminance(v) : undefined
         const live = phaseRef.current === 'live'
-        const o = live ? a.process({ t: now, pose, face: faceBox, luminance: lum, aspect }) : { status: pose || faceBox ? 'ready' : 'searching', hint: undefined } as Output
+        const o = live ? a.step({ t: now, pose, face: faceBox, luminance: lum, aspect }) : { status: pose || faceBox ? 'ready' : 'searching', hint: undefined } as Output
         if (pose && cfg.current.showSkeleton !== false) drawSkeleton(ctx, pose, c.width, c.height, o.bad ?? [], accent)
 
         if (live) {
@@ -234,6 +235,12 @@ export function CameraCounter({
             capture(now)
           }
           setOut(o)
+          if (o.undo) {
+            setCount(a.count)
+            setRepScores((s) => s.slice(0, -1))
+            repTimes.current.pop()
+            proofRef.current.pop()
+          }
           if (o.rep) {
             const n = a.count
             setCount(n)
@@ -309,6 +316,7 @@ export function CameraCounter({
     if (!a) return
     setSaving(true)
     const s = a.summary()
+    if (s.ignored > 0 && a.kind === 'reps') toast(`${s.ignored} Bewegung${s.ignored === 1 ? '' : 'en'} beim Einrichten oder Stoppen nicht gezählt`)
     // keep at most 3 snapshots: first, middle and last rep
     const all = proofRef.current
     const pick = all.length <= 3 ? all : [all[0], all[Math.floor(all.length / 2)], all[all.length - 1]]

@@ -10,6 +10,7 @@ import { useTargets } from '@/features/nutrition/NutritionScreens'
 import { startOfWeek } from '@/features/today/TodayScreen'
 import { Button, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, cx } from '@/ui'
 import { BodyMap, REGION_DE } from './BodyMap'
+import { ChallengeSection } from './ChallengeViews'
 import { toast } from '@/ui/feedback'
 import { computeBadges, muscleLoad, personalRecords, weekSummary, type Badge, type Region } from './stats'
 
@@ -240,6 +241,8 @@ export function ProgressScreen() {
         </div>
         <BodyMap load={load} max={range === 7 ? 12 : 40} female={profile?.sex === 'female'} />
       </Section>
+
+      <ChallengeSection />
 
       <Section title="Abzeichen">
         <div className="no-scrollbar flex gap-3 overflow-x-auto px-4 py-4">

@@ -54,3 +54,21 @@ export function kcalFromMacros(protein: number, carbs: number, fat: number): num
 export function fmt(n: number, digits = 0): string {
   return n.toLocaleString('de-CH', { maximumFractionDigits: digits, minimumFractionDigits: 0 })
 }
+
+export interface Targets {
+  kcal: number
+  protein: number
+  carbs: number
+  fat: number
+}
+
+/**
+ * Training days get more energy, rest days less. Only carbohydrates change:
+ * protein stays (muscle repair needs it every day) and fat stays (hormones).
+ * Over a typical week the average stays close to the base target.
+ */
+export function dayTargets<T extends Targets>(base: T, kind: 'training' | 'rest', pct = 10): T {
+  const delta = Math.round((base.kcal * pct) / 100) * (kind === 'training' ? 1 : -1)
+  const carbs = Math.max(Math.round(base.carbs * 0.5), base.carbs + Math.round(delta / 4))
+  return { ...base, carbs, kcal: base.kcal + (carbs - base.carbs) * 4 }
+}
