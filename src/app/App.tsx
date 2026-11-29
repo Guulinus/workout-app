@@ -1,3 +1,5 @@
+import { PhysiqueScreen } from '@/features/assess/PhysiqueScreen'
+import { StrengthTestScreen } from '@/features/assess/StrengthTestScreen'
 import { SkillScreen, SkillsScreen } from '@/features/skills/SkillScreens'
 import { ChallengesScreen } from '@/features/progress/ChallengeViews'
 import { AnimatePresence, motion, useDragControls } from 'motion/react'
@@ -98,6 +100,10 @@ function RouteView({ route, tab }: { route: Route; tab: Tab }) {
       return <ChallengesScreen />
     case 'skills':
       return <SkillsScreen />
+    case 'physique':
+      return <PhysiqueScreen />
+    case 'strengthTest':
+      return <StrengthTestScreen />
     case 'skill':
       return <SkillScreen id={route.id} />
     case 'records':

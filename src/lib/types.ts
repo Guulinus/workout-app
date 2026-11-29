@@ -227,6 +227,16 @@ export interface Settings {
   cyclePct?: number
   /** skill courses (handstand, pull-up …) */
   skills?: { id: string; stage: number; start: string; stageStart: string; attempts?: { stage: number; date: string; value: number }[]; done?: string }[]
+  /** the 'take the strength test' hint on Today was dismissed */
+  hideTestHint?: boolean
+  /** strength test results (last 10) */
+  strengthTests?: { date: string; score: number; results: { station: 'push' | 'pull' | 'legs' | 'core' | 'shoulders'; passed: number; value: number; levels: number }[] }[]
+  /** training focus from the strength test: one extra set for these areas */
+  focus?: ('push' | 'pull' | 'legs' | 'core' | 'shoulders')[]
+  /** training focus from the physique scan */
+  physiqueFocus?: ('push' | 'pull' | 'legs' | 'core' | 'shoulders')[]
+  /** physique scans, numbers only (last 12) */
+  physiqueScans?: PhysiqueScan[]
   /** running challenges */
   challenges?: { id: string; start: string }[]
   /** finished challenges (trophies) */
@@ -382,4 +392,27 @@ export interface ProgressPhoto {
   date: string
   pose: 'front' | 'side' | 'back'
   blob: Blob
+}
+
+// ---------- Physique scan ----------
+export interface PhysiqueAi {
+  muscles: Record<string, number>
+  bodyFat?: string
+  strengths: string[]
+  weaknesses: string[]
+  posture: string[]
+  summary: string
+  model: string
+}
+
+export interface PhysiqueScan {
+  id: string
+  date: string
+  /** estimated sizes in cm */
+  cm: Record<string, number>
+  /** 1–5 per area */
+  levels: Record<string, number>
+  findings: string[]
+  priorities: string[]
+  ai?: PhysiqueAi
 }

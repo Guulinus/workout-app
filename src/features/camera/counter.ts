@@ -3,13 +3,20 @@
 /** Exponential moving average to remove jitter from the pose model. */
 export class Smoother {
   private v: number | null = null
+  private raw: number[] = []
   constructor(private alpha = 0.45) {}
   push(x: number): number {
-    this.v = this.v === null ? x : this.v + this.alpha * (x - this.v)
+    // median of the last 3 raw values: a single wrong frame (the model briefly
+    // swapping a joint) no longer crosses a threshold and creates a fake rep
+    this.raw.push(x)
+    if (this.raw.length > 3) this.raw.shift()
+    const m = this.raw.length < 3 ? x : [...this.raw].sort((a, b) => a - b)[1]
+    this.v = this.v === null ? m : this.v + this.alpha * (m - this.v)
     return this.v
   }
   reset() {
     this.v = null
+    this.raw = []
   }
 }
 

@@ -42,6 +42,23 @@ export function getPose(): Promise<PoseLandmarker> {
   return pose
 }
 
+let poseImage: Promise<PoseLandmarker> | null = null
+/** Pose model for still photos, with the body outline (segmentation mask). Used by the physique scan. */
+export function getPoseImage(): Promise<PoseLandmarker> {
+  poseImage ??= loadVision().then(({ v, files }) =>
+    withDelegate((delegate) =>
+      v.PoseLandmarker.createFromOptions(files, {
+        baseOptions: { modelAssetPath: `${BASE}models/pose_landmarker_lite.task`, delegate },
+        runningMode: 'IMAGE',
+        numPoses: 1,
+        outputSegmentationMasks: true,
+      }),
+    ),
+  )
+  poseImage.catch(() => (poseImage = null))
+  return poseImage
+}
+
 export function getFace(): Promise<FaceDetector> {
   face ??= loadVision().then(({ v, files }) =>
     withDelegate((delegate) =>

@@ -242,6 +242,7 @@ export function CameraCounter({
         }
         const lum = needsFace ? luminance(v) : undefined
         const live = phaseRef.current === 'live'
+        if (phaseRef.current === 'countdown') a.observe({ t: now, pose, face: faceBox, luminance: lum, aspect })
         const o = live ? a.step({ t: now, pose, face: faceBox, luminance: lum, aspect }) : { status: pose || faceBox ? 'ready' : 'searching', hint: undefined } as Output
         if (pose && cfg.current.showSkeleton !== false) drawSkeleton(ctx, pose, c.width, c.height, o.bad ?? [], accent)
 

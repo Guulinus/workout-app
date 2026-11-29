@@ -6,6 +6,19 @@ import type { Exercise, Feedback, Plan, PlanExercise, Session, SessionExercise, 
 import { adjustForDay, advancePlan, progressExercise, readinessScore } from '@/features/plan/progression'
 import { isDeloadWeek, nextBlock } from '@/features/plan/generator'
 import { newRecords } from '@/features/progress/stats'
+import type { Pattern } from '@/lib/types'
+
+const FOCUS_PATTERNS: Record<string, Pattern[]> = {
+  push: ['push_h', 'chest_iso', 'triceps'],
+  pull: ['pull_v', 'pull_h', 'biceps'],
+  legs: ['squat', 'lunge', 'hinge', 'legs_iso'],
+  shoulders: ['push_v', 'shoulders'],
+  core: ['core'],
+}
+
+export function focusToPatterns(focus: string[]): Set<Pattern> {
+  return new Set(focus.flatMap((f) => FOCUS_PATTERNS[f] ?? []))
+}
 
 export interface ProgressNote {
   exerciseId: string
@@ -37,10 +50,14 @@ export async function buildSession(plan: Plan, dayId: string, catalog: Map<strin
   const r = await db.readiness.get(todayKey())
   const readiness = r ? readinessScore(r.sleep, r.energy, r.soreness) : undefined
   const deload = isDeloadWeek(plan)
+  const st = await db.settings.get('app')
+  const focusPatterns = focusToPatterns([...(st?.focus ?? []), ...(st?.physiqueFocus ?? [])])
   const exercises: SessionExercise[] = []
   for (const pe of day.exercises) {
-    const target = adjustForDay(pe, { deload, readiness })
     const ex = catalog.get(pe.exerciseId)
+    let target = adjustForDay(pe, { deload, readiness })
+    // strength test and physique scan focus: one extra set (not in deload weeks)
+    if (!deload && ex?.pattern && focusPatterns.has(ex.pattern) && !pe.seconds) target = { ...target, sets: Math.min(5, target.sets + 1) }
     const last = await lastPerformance(pe.exerciseId)
     exercises.push({ exerciseId: pe.exerciseId, target, sets: initialSets(target, ex, last) })
   }

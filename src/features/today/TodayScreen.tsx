@@ -210,6 +210,7 @@ export function TodayScreen() {
     <Screen title={profile?.name ? `${greeting}, ${profile.name}` : greeting} right={<span className="flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--color-ember)_16%,transparent)] px-2.5 py-1 text-[15px] font-bold text-[color:var(--color-ember)]" aria-label={`Serie: ${streak} Wochen`}><Flame size={17} className={streak > 0 ? "fill-current" : ""} /><span className="num">{streak}</span></span>}>
       <p className="-mt-1 px-5 text-[15px] text-[color:var(--ink-2)]">{new Date().toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
 
+      {!settings.strengthTests?.length && !settings.hideTestHint && <TestHint />}
       {order.map((id) => <Fragment key={id}>{cards[id]}</Fragment>)}
     </Screen>
   )
@@ -254,5 +255,20 @@ function NextBadge() {
         <div className="mt-1 text-[12px] text-[color:var(--ink-3)]">{next.text}</div>
       </div>
     </button>
+  )
+}
+
+/** Until the first strength test: invite to it, so the plan can fit the person. */
+function TestHint() {
+  return (
+    <section className="enter mx-4 mt-4 rounded-[22px] bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] p-4 shadow-[var(--shadow-soft)]">
+      <div className="text-[17px] font-semibold">Lass die App dich kennenlernen</div>
+      <p className="mt-1 text-[14px] leading-snug text-[color:var(--ink-2)]">Mach den Stärketest und den Körper-Scan. Danach passen sich Übungen, Fokus und Skill-Tipps an dich an.</p>
+      <div className="mt-3 flex gap-2">
+        <button onClick={() => goTo('progress', { name: 'strengthTest' })} className="press rounded-full bg-[var(--accent)] px-4 py-2 text-[15px] font-semibold text-white">Stärketest</button>
+        <button onClick={() => goTo('progress', { name: 'physique' })} className="press rounded-full bg-[var(--fill)] px-4 py-2 text-[15px] font-semibold">Körper-Scan</button>
+        <button onClick={() => void saveSettings({ hideTestHint: true })} className="press ml-auto px-2 text-[14px] text-[color:var(--ink-3)]">Später</button>
+      </div>
+    </section>
   )
 }

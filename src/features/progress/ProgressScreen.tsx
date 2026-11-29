@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Apple, ArrowDownRight, ArrowUpRight, Camera, Dumbbell, Flame, Star, ChevronLeft, ChevronRight, Lock, Medal, Minus, Ruler, Trash2, Trophy } from 'lucide-react'
+import { Apple, Gauge, ScanLine, ArrowDownRight, ArrowUpRight, Camera, Dumbbell, Flame, Star, ChevronLeft, ChevronRight, Lock, Medal, Minus, Ruler, Trash2, Trophy } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCatalog, useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -321,6 +321,7 @@ export function ProgressScreen() {
         </>
       ) : (
         <>
+      <AnalyseCards />
       <Section title="Körpergewicht" footer="Die Linie zeigt den geglätteten Trend. Tägliche Schwankungen durch Wasser und Essen fallen so weniger ins Gewicht.">
         <div className="flex items-end justify-between px-4 pt-4">
           <div>
@@ -496,5 +497,27 @@ export function PhotosScreen() {
         </div>
       </Sheet>
     </Screen>
+  )
+}
+
+/** Entry to the physique scan and the strength test, with the latest results. */
+function AnalyseCards() {
+  const s = useSettings()
+  const push = useNav((n) => n.push)
+  const scan = s.physiqueScans?.[s.physiqueScans.length - 1]
+  const test = s.strengthTests?.[s.strengthTests.length - 1]
+  const when = (d?: string) => (d ? `Zuletzt am ${new Date(`${d}T12:00:00`).toLocaleDateString('de-CH', { day: 'numeric', month: 'short' })}` : undefined)
+  return (
+    <div className="mx-4 mt-3 grid grid-cols-2 gap-2.5">
+      {([
+        [ScanLine, 'Körper-Scan', when(scan?.date) ?? 'Muskeln und Balance mit der Kamera messen', 'var(--color-sky)', () => push({ name: 'physique' })],
+        [Gauge, 'Stärketest', test ? `${test.score} von 100. ${when(test.date)}` : 'Finde deine Grenzen, der Plan passt sich an', 'var(--accent)', () => push({ name: 'strengthTest' })],
+      ] as const).map(([Icon, title, sub, color, go]) => (
+        <button key={title} onClick={go} className="press flex flex-col items-start gap-2.5 rounded-[18px] bg-[var(--surface)] p-4 text-left shadow-[var(--shadow-soft)]">
+          <span className="grid h-10 w-10 place-items-center rounded-[12px]" style={{ background: `color-mix(in srgb, ${color} 16%, transparent)`, color }}><Icon size={21} /></span>
+          <span><span className="block text-[16px] font-semibold">{title}</span><span className="block text-[13px] leading-snug text-[color:var(--ink-3)]">{sub}</span></span>
+        </button>
+      ))}
+    </div>
   )
 }

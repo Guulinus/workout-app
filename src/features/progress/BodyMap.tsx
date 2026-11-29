@@ -84,7 +84,7 @@ function Figure({ parts, viewBox, load, max, selected, onSelect, label }: { part
   )
 }
 
-export function BodyMap({ load, max, female }: { load: Partial<Record<Region, number>>; max: number; female?: boolean }) {
+export function BodyMap({ load, max, female, describe, legend = ['wenig', 'viel'] }: { load: Partial<Record<Region, number>>; max: number; female?: boolean; describe?: (v: number) => string; legend?: [string, string] }) {
   const [selected, setSelected] = useState<string | null>(null)
   const sets = selected ? loadOf(selected, load) : 0
   const name = selected ? (SLUG_DE[selected] ?? REGION_DE[SLUG_REGIONS[selected][0]]) : null
@@ -98,15 +98,15 @@ export function BodyMap({ load, max, female }: { load: Partial<Record<Region, nu
         {selected ? (
           <>
             <span className="text-[15px] font-semibold">{name}</span>
-            <span className="num text-[15px] text-[color:var(--ink-2)]">{sets % 1 ? sets.toFixed(1) : sets} {sets === 1 ? 'Satz' : 'Sätze'}</span>
+            <span className="num text-[15px] text-[color:var(--ink-2)]">{describe ? describe(sets) : `${sets % 1 ? sets.toFixed(1) : sets} ${sets === 1 ? 'Satz' : 'Sätze'}`}</span>
           </>
         ) : (
           <>
             <span className="text-[14px] text-[color:var(--ink-2)]">Tippe auf einen Muskel</span>
             <span className="flex items-center gap-1.5 text-[12px] text-[color:var(--ink-3)]">
-              wenig
+              {legend[0]}
               <span className="h-2 w-16 rounded-full" style={{ background: 'linear-gradient(90deg, var(--body-muscle), var(--color-ember))' }} />
-              viel
+              {legend[1]}
             </span>
           </>
         )}

@@ -53,6 +53,28 @@ export function bestSide(lm: Landmark[]): 'l' | 'r' {
   return l >= r ? 'l' : 'r'
 }
 
+/**
+ * Keeps the chosen body side until the other side is clearly better for a while.
+ * Switching sides mid-rep changes every angle at once and used to create fake reps.
+ */
+export class SideTracker {
+  private cur: 'l' | 'r' | null = null
+  private other = 0
+  pick(lm: Landmark[]): 'l' | 'r' {
+    const l = vis(lm[P.lShoulder]) + vis(lm[P.lElbow]) + vis(lm[P.lHip]) + vis(lm[P.lKnee])
+    const r = vis(lm[P.rShoulder]) + vis(lm[P.rElbow]) + vis(lm[P.rHip]) + vis(lm[P.rKnee])
+    const best = l >= r ? 'l' : 'r'
+    if (!this.cur) return (this.cur = best)
+    if (best !== this.cur && Math.abs(l - r) > 0.6) {
+      if (++this.other >= 10) {
+        this.cur = best
+        this.other = 0
+      }
+    } else this.other = 0
+    return this.cur
+  }
+}
+
 export function side(lm: Landmark[], s: 'l' | 'r') {
   return s === 'l'
     ? { shoulder: lm[P.lShoulder], elbow: lm[P.lElbow], wrist: lm[P.lWrist], hip: lm[P.lHip], knee: lm[P.lKnee], ankle: lm[P.lAnkle] }

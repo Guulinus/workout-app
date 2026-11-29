@@ -112,3 +112,37 @@ export async function analyzeFoodPhoto(dataUrl: string, key: string, signal?: Ab
   }
   throw new AiError(lastError)
 }
+
+/** Generic vision call: several images + a prompt, answer parsed by `parse` (tries several free models). */
+export async function visionJson<T>(images: string[], prompt: string, key: string, parse: (text: string) => T | null, signal?: AbortSignal): Promise<T & { model: string }> {
+  const models = await freeVisionModels()
+  let lastError = 'Keine kostenlose Bild-KI verfügbar.'
+  for (const model of models.slice(0, 5)) {
+    let res: Response
+    try {
+      res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        signal,
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Forge' },
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))] }],
+        }),
+      })
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw e
+      throw new AiError('Keine Verbindung zu OpenRouter.')
+    }
+    if (res.status === 401 || res.status === 403) throw new AiError('Der OpenRouter-Key ist ungültig.')
+    const j = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: number }; choices?: { message?: { content?: string } }[] }
+    if (!res.ok || j.error) {
+      lastError = res.status === 429 || j.error?.code === 429 ? 'Die kostenlosen KI-Modelle sind gerade ausgelastet. Versuch es in einer Minute nochmal.' : j.error?.message ?? lastError
+      continue
+    }
+    const parsed = parse(j.choices?.[0]?.message?.content ?? '')
+    if (parsed) return { ...parsed, model }
+    lastError = 'Die KI-Antwort war unvollständig.'
+  }
+  throw new AiError(lastError)
+}

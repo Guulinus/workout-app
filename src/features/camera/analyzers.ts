@@ -1,6 +1,6 @@
 import type { Exercise, Pattern } from '@/lib/types'
 import { AdaptiveCounter, Smoother, ThresholdCounter, type RepEvent } from './counter'
-import { P, angle, bestSide, fromHorizontal, fromVertical, hipDeviation, side, vis, visible, type Landmark } from './geometry'
+import { P, SideTracker, angle, fromHorizontal, fromVertical, hipDeviation, side, vis, visible, type Landmark } from './geometry'
 
 export interface FaceBox {
   /** width of the face box relative to the image width */
@@ -98,14 +98,17 @@ export abstract class Analyzer {
   seconds = 0
   protected issueCount: Record<string, number> = {}
   protected reps: RepRecord[] = []
-  /** require a second, similar movement before the first one counts */
-  protected confirmFirst = true
+  protected sides = new SideTracker()
+  /** require a second, similar movement before the first one counts (only for free-form movements) */
+  protected confirmFirst = false
   armed = false
   ignored = 0
   private pending: RepRecord | null = null
   private stillSince = 0
   private lostSince = 0
   private status: Status = 'searching'
+  private searchSince = 0
+  private undone: RepRecord | null = null
   private hist: { t: number; pts: (readonly [number, number] | null)[]; torso: number }[] = []
 
   get count() {
@@ -118,19 +121,30 @@ export abstract class Analyzer {
   step(f: FrameInput): Output {
     if (this.kind === 'hold') return this.process(f)
     this.track(f)
-    const wasSearching = this.status === 'searching'
     const o = this.process(f)
     this.status = o.status
-    // walking out of the picture (to stop the recording) right after a "rep": take it back
+    // walking out of the picture (to stop the recording) right after a "rep": take it back.
+    // Only when you are gone for a moment, a short tracking dropout must not cost a rep.
+    if (o.status === 'searching') this.searchSince ||= f.t
+    else this.searchSince = 0
     const last = this.reps[this.reps.length - 1]
-    if (this.needs === 'pose' && o.status === 'searching' && !wasSearching && last && f.t - last.t < 1200 && !o.rep) {
+    if (this.needs === 'pose' && this.searchSince && f.t - this.searchSince >= 700 && last && last !== this.undone && this.searchSince - last.t < 1500 && !o.rep) {
       this.reps.pop()
+      this.undone = last
       this.ignored++
       o.undo = true
     }
     if (!this.armed && o.status !== 'searching' && this.needs === 'pose') o.hint = 'Startposition einnehmen und kurz ruhig halten'
     if (this.armed && this.pending && !o.hint) o.hint = undefined
     return o
+  }
+
+  /** Frames before the set starts (countdown): only used to detect the still start position. */
+  observe(f: FrameInput) {
+    if (this.kind === 'hold') return
+    this.status = f.pose || f.face ? 'ready' : 'searching'
+    if (this.needs === 'face') return
+    this.track(f)
   }
 
   private track(f: FrameInput) {
@@ -233,7 +247,7 @@ export abstract class Analyzer {
 }
 
 function similar(a: RepRecord, b: RepRecord): boolean {
-  const ampOk = a.amp >= b.amp * 0.6 && b.amp >= a.amp * 0.6
+  const ampOk = a.amp >= b.amp * 0.5 && b.amp >= a.amp * 0.5
   const durOk = a.duration < b.duration * 3 && b.duration < a.duration * 3
   return ampOk && durOk
 }
@@ -256,9 +270,9 @@ export class PushupSideAnalyzer extends Analyzer {
   process(f: FrameInput): Output {
     const lm = f.pose
     if (!lm) return { status: 'searching', hint: 'Stell das Handy seitlich auf, ganzer Körper im Bild' }
-    const s = bestSide(lm)
+    const s = this.sides.pick(lm)
     const b = side(lm, s)
-    if (vis(b.shoulder) < 0.5 || vis(b.elbow) < 0.5 || vis(b.wrist) < 0.4 || vis(b.hip) < 0.5) {
+    if (vis(b.shoulder) < 0.5 || vis(b.elbow) < 0.45 || vis(b.wrist) < 0.25 || vis(b.hip) < 0.45) {
       return { status: 'searching', hint: 'Schulter, Arm und Hüfte müssen sichtbar sein' }
     }
     const e = this.elbow.push(angle(b.shoulder, b.elbow, b.wrist, f.aspect))
@@ -307,6 +321,8 @@ export class PushupFaceAnalyzer extends Analyzer {
   private lumSmooth = new Smoother(0.5)
   private bestPeak = 0
   private lastFace = 0
+  private lastRatio = 1
+  private peaks: number[] = []
   mode: 'face' | 'light' = 'face'
 
   process(f: FrameInput): Output {
@@ -321,13 +337,17 @@ export class PushupFaceAnalyzer extends Analyzer {
       return { status: 'ready' }
     }
 
-    // no face for a while → switch to brightness
-    if (this.mode === 'face' && f.t - this.lastFace > 1500 && f.luminance !== undefined) this.mode = 'light'
+    // no face for a long time → switch to brightness
+    if (this.mode === 'face' && f.t - this.lastFace > 3000 && f.luminance !== undefined) this.mode = 'light'
     if (this.mode === 'light' && f.face) this.mode = 'face'
 
     let ev: RepEvent | null = null
     if (this.mode === 'face' && f.face) {
-      ev = this.counter.update(this.ratio.push(f.face.width / this.base), f.t)
+      this.lastRatio = this.ratio.push(f.face.width / this.base)
+      ev = this.counter.update(this.lastRatio, f.t)
+    } else if (this.mode === 'face' && !f.face && this.lastRatio > 1.15 && f.t - this.lastFace < 3000) {
+      // the face got too close for the detector: you are at the bottom
+      ev = this.counter.update(Math.max(this.lastRatio, this.counter.down + 0.05), f.t)
     } else if (this.mode === 'light' && f.luminance !== undefined) {
       // chest approaching the camera darkens the picture
       const evL = this.lum.update(-this.lumSmooth.push(f.luminance), f.t)
@@ -343,6 +363,14 @@ export class PushupFaceAnalyzer extends Analyzer {
       if (ev.start > 1.2) issues.push('lockout')
       if (ev.duration < 250) issues.push('tempo')
       rep = this.finishRep(issues, ev)
+      // fit the thresholds to your own range of motion (phone height, arm length)
+      this.peaks.push(ev.peak)
+      if (this.peaks.length >= 2) {
+        const sorted = [...this.peaks].slice(-6).sort((a, b) => a - b)
+        const med = sorted[Math.floor(sorted.length / 2)]
+        this.counter.down = Math.min(1.3, Math.max(1.17, 1 + (med - 1) * 0.6))
+        this.counter.up = Math.min(1.12, Math.max(1.05, 1 + (med - 1) * 0.25))
+      }
     }
     return { status: 'ready', rep }
   }
@@ -376,7 +404,7 @@ export class SquatAnalyzer extends Analyzer {
     if (this.standing < 0.05) return { status: 'searching', hint: 'Ganzer Körper ins Bild' }
     const r = height / this.standing
 
-    const b = side(lm, bestSide(lm))
+    const b = side(lm, this.sides.pick(lm))
     const bad: number[] = []
     let hint: string | undefined
     if (r < 0.85) {
@@ -425,7 +453,7 @@ export class PlankAnalyzer extends Analyzer {
     this.last = f.t
     const lm = f.pose
     if (!lm) return { status: 'searching', hint: 'Seitlich filmen, ganzer Körper im Bild' }
-    const b = side(lm, bestSide(lm))
+    const b = side(lm, this.sides.pick(lm))
     if (vis(b.shoulder) < 0.5 || vis(b.hip) < 0.5 || vis(b.ankle) < 0.4) return { status: 'searching', hint: 'Schulter, Hüfte und Füsse müssen sichtbar sein' }
     const flat = fromHorizontal(b.shoulder, b.ankle, f.aspect) < 35
     const dev = hipDeviation(b.shoulder, b.hip, b.ankle, f.aspect)
@@ -509,6 +537,7 @@ export class GenericAnalyzer extends Analyzer {
   private spans = new Map<string, number>()
   private amplitudes: number[] = []
   locked: string | null = null
+  protected confirmFirst = true
 
   constructor(group: keyof typeof GROUPS = 'all') {
     super()
@@ -574,7 +603,7 @@ export class SitupAnalyzer extends Analyzer {
   process(f: FrameInput): Output {
     const lm = f.pose
     if (!lm) return { status: 'searching', hint: 'Handy seitlich hinstellen, ganzer Körper im Bild' }
-    const b = side(lm, bestSide(lm))
+    const b = side(lm, this.sides.pick(lm))
     if (vis(b.shoulder) < 0.5 || vis(b.hip) < 0.5) return { status: 'searching', hint: 'Schulter und Hüfte müssen sichtbar sein' }
     const a = this.torso.push(fromHorizontal(b.shoulder, b.hip, f.aspect))
     const ev = this.counter.update(a, f.t)

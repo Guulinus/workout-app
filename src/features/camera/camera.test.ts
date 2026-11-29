@@ -199,8 +199,9 @@ describe('setup and stopping are not counted', () => {
     for (const { t: dt, v } of wave(172, 80, 5, 1600, 900, 3)) a.step({ t: (t = dt), pose: pushupPose(v), aspect: 1 })
     // stand up: arms bend once more on the way, then you leave the picture
     for (const v of [150, 120, 100, 90, 110, 140, 160, 172, 172]) a.step({ t: (t += 100), pose: shift(pushupPose(v), (t % 1000) / 4000), aspect: 1 })
-    const o = a.step({ t: (t += 200), pose: undefined, aspect: 1 })
-    expect(o.undo).toBe(true)
+    let undone = false
+    for (let k = 0; k < 10; k++) undone = a.step({ t: (t += 100), pose: undefined, aspect: 1 }).undo || undone
+    expect(undone).toBe(true)
     expect(a.summary().reps).toBe(5)
   })
 })
@@ -240,5 +241,39 @@ describe('more exercises', () => {
     for (const { t, v } of wave(5, 70, 5, 2000, 900, 2)) a.step({ t, pose: pose(v), aspect: 1 })
     expect(a.summary().reps).toBeGreaterThanOrEqual(4)
     expect(a.summary().reps).toBeLessThanOrEqual(5)
+  })
+})
+
+describe('counting is robust', () => {
+  it('ignores a single glitched frame', () => {
+    const a = new PushupSideAnalyzer()
+    let t = 0
+    for (const { t: dt, v } of wave(172, 80, 3, 1600, 900, 3)) a.step({ t: (t = dt), pose: pushupPose(v), aspect: 1 })
+    // top position, one frame where the model reports a bent elbow
+    for (let k = 0; k < 30; k++) a.step({ t: (t += 33), pose: pushupPose(k === 15 ? 70 : 172), aspect: 1 })
+    expect(a.summary().reps).toBe(3)
+  })
+  it('keeps a rep when tracking drops out for a moment', () => {
+    const a = new PushupSideAnalyzer()
+    let t = 0
+    for (const { t: dt, v } of wave(172, 80, 4, 1600, 900, 3)) {
+      t = dt
+      // ~200 ms without a body right after the 2nd rep
+      const gone = t > 900 + 1600 * 2 && t < 900 + 1600 * 2 + 200
+      a.step({ t, pose: gone ? undefined : pushupPose(v), aspect: 1 })
+    }
+    expect(a.summary().reps).toBe(4)
+  })
+  it('counts the first rep right after the countdown when you were still during it', () => {
+    const a = new PushupSideAnalyzer()
+    for (let t = 0; t < 1500; t += 33) a.observe({ t, pose: pushupPose(172), aspect: 1 })
+    // no rest after "Los": straight into the first rep
+    for (const { t, v } of wave(172, 80, 3, 1600, 0, 2)) a.step({ t: 1500 + t, pose: pushupPose(v), aspect: 1 })
+    expect(a.summary().reps).toBe(3)
+  })
+  it('face mode: losing the face close to the camera still counts the rep', () => {
+    const a = new PushupFaceAnalyzer()
+    for (const { t, v } of wave(0.2, 0.4, 5, 1600, 1200, 0.003)) a.step({ t, face: v > 0.3 ? undefined : { width: v }, aspect: 1 })
+    expect(a.summary().reps).toBe(5)
   })
 })
