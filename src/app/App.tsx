@@ -1,3 +1,4 @@
+import { ProductScreen } from '@/features/nutrition/ProductScreen'
 import { PhysiqueScreen } from '@/features/assess/PhysiqueScreen'
 import { StrengthTestScreen } from '@/features/assess/StrengthTestScreen'
 import { SkillScreen, SkillsScreen } from '@/features/skills/SkillScreens'
@@ -82,6 +83,8 @@ function RouteView({ route, tab }: { route: Route; tab: Tab }) {
       return <AddFoodScreen meal={route.meal} date={route.date} mode={route.mode} code={route.code} />
     case 'food':
       return <FoodScreen food={route.food} meal={route.meal} date={route.date} entryId={route.entryId} grams={route.grams} />
+    case 'product':
+      return <ProductScreen product={route.product} />
     case 'nutritionGoals':
       return <NutritionGoalsScreen />
     case 'mealPlan':

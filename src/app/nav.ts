@@ -1,3 +1,4 @@
+import type { Product } from '@/features/nutrition/products'
 import { create } from 'zustand'
 import type { Food, Meal } from '@/lib/types'
 
@@ -20,6 +21,7 @@ export type Route =
   | { name: 'display' }
   | { name: 'addFood'; meal: Meal; date: string; mode?: 'search' | 'barcode' | 'photo' | 'quick'; code?: string }
   | { name: 'food'; food: Food; meal: Meal; date: string; entryId?: string; grams?: number }
+  | { name: 'product'; product: Product }
   | { name: 'nutritionGoals' }
   | { name: 'mealPlan' }
   | { name: 'recipes'; pick?: { date: string; meal: Meal } }

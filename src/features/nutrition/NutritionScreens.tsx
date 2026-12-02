@@ -10,16 +10,16 @@ import { DISHES } from '@/data/dishes'
 import { todayKey, uid } from '@/lib/id'
 import { macroTargets } from '@/lib/tdee'
 import type { DayKind, Food, FoodEntry, Meal, Settings } from '@/lib/types'
-import { Button, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, Toggle, cx } from '@/ui'
+import { Button, Portal, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, Toggle, cx } from '@/ui'
 import { useWorkout } from '@/features/workout/workoutStore'
 import { BarcodeScanner } from './BarcodeScanner'
 import { toast } from '@/ui/feedback'
 import { AlternativesCard } from './AlternativesCard'
 import { fileToBitmap, preloadFoodModel, recognizeFood, type Guess } from './foodAi'
-import { AiError, SHARED_KEY, analyzeFoodPhoto, effectiveKey, toDataUrl, type AiItem, type AiResult } from './cloudAi'
+import { AiError, SHARED_KEY, analyzeFoodPhoto, effectiveKey, readNutritionLabel, toDataUrl, type AiItem, type AiResult } from './cloudAi'
 import { healthReport, FREQUENCY } from './health'
 import { MEALS, dayTargets, fmt, forAmount, kcalFromMacros, makeEntry, mealForTime, sumEntries } from './nutrients'
-import { OffError, fetchByBarcode, searchProducts } from './off'
+import { OffError, fetchByBarcode, lookupBarcode, searchHits, type SearchHit } from './off'
 
 const MACROS = [
   { key: 'protein', label: 'Protein', color: 'var(--color-ember)' },
@@ -206,6 +206,24 @@ export function NutritionScreen() {
     else push({ name: 'addFood', meal, date, mode })
   }
   const [scan, setScan] = useState(false)
+  const [looking, setLooking] = useState<string | null>(null)
+  // After a scan the result page opens directly; going back lands here again.
+  const openScanned = async (code: string) => {
+    const meal = date === todayKey() ? mealForTime() : 'snack'
+    setLooking(code)
+    try {
+      const r = await lookupBarcode(code)
+      if (r.kind === 'food') push({ name: 'food', food: r.food, meal, date })
+      else if (r.kind === 'product') push({ name: 'product', product: r.product })
+      else push({ name: 'addFood', meal, date, mode: 'barcode', code })
+    } catch (e) {
+      // offline: products scanned before are still known
+      const cached = await db.foods.where('barcode').equals(code).first()
+      if (cached) push({ name: 'food', food: cached, meal, date })
+      else toast(e instanceof OffError ? e.message : 'Die Suche hat nicht geklappt.', 'error')
+    }
+    setLooking(null)
+  }
 
   return (
     <Screen title="Ernährung" right={<button aria-label="Ziele" onClick={() => push({ name: 'nutritionGoals' })} className="press p-2 text-[color:var(--accent)]"><Target size={22} /></button>}>
@@ -279,9 +297,16 @@ export function NutritionScreen() {
           onClose={() => setScan(false)}
           onCode={(c) => {
             setScan(false)
-            push({ name: 'addFood', meal: date === todayKey() ? mealForTime() : 'snack', date, mode: 'barcode', code: c })
+            void openScanned(c)
           }}
         />
+      )}
+      {looking && (
+        <Portal>
+          <div className="fixed inset-0 z-[70] grid place-items-center bg-black/55 backdrop-blur-sm">
+            <div className="flex items-center gap-3 rounded-[18px] bg-[var(--surface)] px-5 py-4 text-[16px] font-semibold shadow-xl"><Loader2 className="animate-spin" size={20} /> Produkt wird gesucht …</div>
+          </div>
+        </Portal>
       )}
     </Screen>
   )
@@ -353,7 +378,8 @@ function FoodRow({ food, onClick, right }: { food: Food; onClick: () => void; ri
 
 function SearchTab({ onPick }: { onPick: (f: Food) => void }) {
   const [q, setQ] = useState('')
-  const [online, setOnline] = useState<Food[] | null>(null)
+  const [online, setOnline] = useState<SearchHit[] | null>(null)
+  const [opening, setOpening] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const saved = useLiveQuery(() => db.foods.orderBy('lastUsed').reverse().limit(200).toArray(), [])
@@ -381,7 +407,7 @@ function SearchTab({ onPick }: { onPick: (f: Food) => void }) {
     const ctrl = new AbortController()
     const t = setTimeout(() => {
       setLoading(true)
-      searchProducts(term, ctrl.signal)
+      searchHits(term, ctrl.signal)
         .then(setOnline)
         .catch((e) => (e as Error).name !== 'AbortError' && setError(e instanceof OffError ? e.message : 'Die Online-Suche ist fehlgeschlagen.'))
         .finally(() => setLoading(false))
@@ -415,9 +441,36 @@ function SearchTab({ onPick }: { onPick: (f: Food) => void }) {
       ) : (
         <>
           {list('Gespeichert und Grundnahrungsmittel', local)}
-          <Section title={<span className="flex items-center gap-2">Open Food Facts {loading && <Loader2 size={14} className="animate-spin" />}</span>} footer="Produktdaten von Open Food Facts, einer freien Datenbank. Werte können Fehler enthalten.">
+          <Section title={<span className="flex items-center gap-2">Open Food Facts {loading && <Loader2 size={14} className="animate-spin" />}</span>} footer="Produkte aus der Schweiz zuerst (CH). Daten von Open Food Facts, einer freien Datenbank. Werte können Fehler enthalten.">
             {error && <p className="px-4 py-3 text-[15px] text-[color:var(--color-danger)]">{error}</p>}
-            {online?.map((f) => <FoodRow key={f.id} food={f} onClick={() => onPick(f)} />)}
+            {online?.map((h) => (
+              <button
+                key={h.code}
+                disabled={!!opening}
+                onClick={async () => {
+                  setOpening(h.code)
+                  try {
+                    const f = await fetchByBarcode(h.code)
+                    if (f) onPick(f)
+                    else toast('Für dieses Produkt fehlen die Nährwerte. Scanne es und fotografier die Tabelle.')
+                  } catch {
+                    toast('Das Produkt konnte nicht geladen werden.', 'error')
+                  }
+                  setOpening(null)
+                }}
+                className="group flex w-full items-center gap-3 pl-4 text-left active:bg-[var(--fill)]"
+              >
+                {h.image ? <img src={h.image} alt="" loading="lazy" className="h-10 w-10 shrink-0 rounded-[8px] bg-white object-contain" /> : <span className="h-10 w-10 shrink-0 rounded-[8px] bg-[var(--fill)]" />}
+                <span className="flex min-h-[56px] min-w-0 flex-1 items-center gap-2 border-b border-[color:var(--line)] py-2 pr-4 group-last:border-b-0">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[16px]">{h.name}</span>
+                    <span className="block truncate text-[13px] text-[color:var(--ink-3)]">{[h.brand, h.quantity].filter(Boolean).join(', ')}</span>
+                  </span>
+                  {h.swiss && <span className="shrink-0 rounded-[5px] bg-[#ff453a] px-1.5 py-0.5 text-[11px] font-bold text-white">CH</span>}
+                  {opening === h.code && <Loader2 size={16} className="shrink-0 animate-spin" />}
+                </span>
+              </button>
+            ))}
             {online && online.length === 0 && <p className="px-4 py-3 text-[15px] text-[color:var(--ink-2)]">Nichts gefunden. Probier einen anderen Begriff oder scanne den Barcode.</p>}
             {!online && !error && <p className="px-4 py-3 text-[15px] text-[color:var(--ink-2)]">{q.trim().length < 3 ? 'Ab 3 Buchstaben wird auch online gesucht.' : 'Suche online …'}</p>}
           </Section>
@@ -427,24 +480,29 @@ function SearchTab({ onPick }: { onPick: (f: Food) => void }) {
   )
 }
 
-function BarcodeTab({ onPick, onCustom, initialCode }: { onPick: (f: Food) => void; onCustom: (barcode: string) => void; initialCode?: string }) {
+type Prefill = { barcode?: string; name?: string; brand?: string; photo?: boolean }
+
+function BarcodeTab({ onPick, onCustom, initialCode }: { onPick: (f: Food) => void; onCustom: (p: Prefill) => void; initialCode?: string }) {
+  const push = useNav((s) => s.push)
   const [scanning, setScanning] = useState(!initialCode)
-  const [state, setState] = useState<{ code: string; status: 'loading' | 'notfound' | 'error'; msg?: string } | null>(null)
+  const [state, setState] = useState<{ code: string; status: 'loading' | 'notfound' | 'error'; msg?: string; name?: string; brand?: string } | null>(null)
   const handle = useCallback(
     async (code: string) => {
       setScanning(false)
       setState({ code, status: 'loading' })
       const cached = await db.foods.where('barcode').equals(code).first()
       try {
-        const f = (await fetchByBarcode(code)) ?? cached ?? null
-        if (f) onPick(f)
-        else setState({ code, status: 'notfound' })
+        const r = await lookupBarcode(code)
+        if (r.kind === 'food') onPick(r.food)
+        else if (r.kind === 'product') push({ name: 'product', product: r.product })
+        else if (cached) onPick(cached)
+        else setState({ code, status: 'notfound', name: r.kind === 'partial' ? r.name : undefined, brand: r.kind === 'partial' ? r.brand : undefined })
       } catch (e) {
         if (cached) onPick(cached)
         else setState({ code, status: 'error', msg: e instanceof OffError ? e.message : 'Abruf fehlgeschlagen.' })
       }
     },
-    [onPick],
+    [onPick, push],
   )
   const started = useRef(false)
   useEffect(() => {
@@ -461,9 +519,14 @@ function BarcodeTab({ onPick, onCustom, initialCode }: { onPick: (f: Food) => vo
           <p className="flex items-center justify-center gap-2 text-[17px]"><Loader2 className="animate-spin" size={20} /> Suche {state.code} …</p>
         ) : state?.status === 'notfound' ? (
           <>
-            <p className="text-[17px] font-semibold">Produkt nicht gefunden</p>
-            <p className="mt-1 text-[15px] text-[color:var(--ink-2)]">Barcode {state.code} ist noch nicht in Open Food Facts. Leg es mit den Werten von der Verpackung an, dann findet die App es beim nächsten Scan.</p>
-            <Button className="mt-4" onClick={() => onCustom(state.code)}>Lebensmittel anlegen</Button>
+            <p className="text-[17px] font-semibold">{state.name ? `${state.name}: Nährwerte fehlen` : 'Produkt nicht gefunden'}</p>
+            <p className="mt-1 text-[15px] text-[color:var(--ink-2)]">
+              {state.name ? 'Das Produkt ist bekannt, aber ohne Nährwerte.' : `Barcode ${state.code} ist noch in keiner Datenbank.`} Fotografier die Nährwerttabelle, die KI liest die Werte ab. Danach kennt die App das Produkt beim nächsten Scan.
+            </p>
+            <div className="mt-4 flex flex-col gap-2">
+              <Button icon={Camera} onClick={() => onCustom({ barcode: state.code, name: state.name, brand: state.brand, photo: true })}>Nährwerte fotografieren</Button>
+              <Button variant="tinted" onClick={() => onCustom({ barcode: state.code, name: state.name, brand: state.brand })}>Werte eintippen</Button>
+            </div>
           </>
         ) : state?.status === 'error' ? (
           <p className="text-[15px] text-[color:var(--color-danger)]">{state.msg}</p>
@@ -613,13 +676,44 @@ function QuickTab({ onAdd, onCustom }: { onAdd: (f: Food) => void; onCustom: () 
   )
 }
 
-function CustomFoodSheet({ open, barcode, onClose, onSaved }: { open: boolean; barcode?: string; onClose: () => void; onSaved: (f: Food) => void }) {
+function CustomFoodSheet({ open, prefill, onClose, onSaved }: { open: boolean; prefill?: Prefill; onClose: () => void; onSaved: (f: Food) => void }) {
+  const barcode = prefill?.barcode
+  const settings = useSettings()
   const [f, setF] = useState({ name: '', brand: '', kcal: '', protein: '', carbs: '', fat: '', sugar: '', salt: '', serving: '' })
+  const [reading, setReading] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
   const n = (s: string) => Math.max(0, parseFloat(s.replace(',', '.')) || 0)
   const valid = f.name.trim() && n(f.kcal) > 0
+  const key = effectiveKey(settings.openrouterKey)
+  useEffect(() => {
+    if (!open) return
+    setF((x) => ({ ...x, name: prefill?.name ?? x.name, brand: prefill?.brand ?? x.brand }))
+    // "Nährwerte fotografieren": open the camera right away
+    if (prefill?.photo && key) setTimeout(() => fileRef.current?.click(), 350)
+  }, [open, prefill, key])
+  const readLabel = async (file: File) => {
+    if (!key) return
+    setReading(true)
+    try {
+      const bmp = await fileToBitmap(file)
+      const r = await readNutritionLabel(toDataUrl(bmp, 1024), key)
+      const s = (v?: number) => (v === undefined ? '' : String(Math.round(v * 10) / 10))
+      setF((x) => ({ ...x, name: x.name || r.name || '', brand: x.brand || r.brand || '', kcal: s(r.kcal), protein: s(r.protein), carbs: s(r.carbs), fat: s(r.fat), sugar: s(r.sugar), salt: s(r.salt) }))
+      toast('Werte abgelesen. Bitte kurz kontrollieren.')
+    } catch (e) {
+      toast(e instanceof AiError ? e.message : 'Die Tabelle konnte nicht gelesen werden. Gut ausleuchten und gerade fotografieren.', 'error')
+    }
+    setReading(false)
+  }
   return (
     <Sheet open={open} onClose={onClose} title="Eigenes Lebensmittel">
       <p className="mx-6 text-center text-[14px] text-[color:var(--ink-2)]">Werte pro 100 g, wie auf der Verpackung.{barcode ? ` Barcode ${barcode}.` : ''}</p>
+      {key && (
+        <div className="mx-4 mt-3">
+          <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void readLabel(file) }} />
+          <Button variant="tinted" className="w-full" icon={reading ? Loader2 : Camera} disabled={reading} onClick={() => fileRef.current?.click()}>{reading ? 'KI liest die Tabelle …' : 'Nährwerttabelle fotografieren'}</Button>
+        </div>
+      )}
       <Section>
         <TextField label="Name" value={f.name} onChange={(x) => setF({ ...f, name: x })} />
         <TextField label="Marke" value={f.brand} onChange={(x) => setF({ ...f, brand: x })} placeholder="Optional" />
@@ -659,7 +753,7 @@ export function AddFoodScreen({ meal, date, mode = 'search', code }: { meal: Mea
   const push = useNav((s) => s.push)
   const popToRoot = useNav((s) => s.popToRoot)
   const [tab, setTab] = useState(mode)
-  const [custom, setCustom] = useState<{ barcode?: string } | null>(null)
+  const [custom, setCustom] = useState<Prefill | null>(null)
   const pick = useCallback((food: Food) => push({ name: 'food', food, meal, date }), [push, meal, date])
   const label = MEALS.find((m) => m.id === meal)!.label
   return (
@@ -668,7 +762,7 @@ export function AddFoodScreen({ meal, date, mode = 'search', code }: { meal: Mea
         <Segmented value={tab} onChange={setTab} options={[{ value: 'search', label: 'Suchen' }, { value: 'barcode', label: 'Barcode' }, { value: 'photo', label: 'Foto' }, { value: 'quick', label: 'Schnell' }]} />
       </div>
       {tab === 'search' && <SearchTab onPick={pick} />}
-      {tab === 'barcode' && <BarcodeTab onPick={pick} onCustom={(barcode) => setCustom({ barcode })} initialCode={code} />}
+      {tab === 'barcode' && <BarcodeTab onPick={pick} onCustom={setCustom} initialCode={code} />}
       {tab === 'photo' && (
         <PhotoTab
           onPick={pick}
@@ -693,7 +787,7 @@ export function AddFoodScreen({ meal, date, mode = 'search', code }: { meal: Mea
           }}
         />
       )}
-      <CustomFoodSheet open={!!custom} barcode={custom?.barcode} onClose={() => setCustom(null)} onSaved={(f) => { setCustom(null); pick(f) }} />
+      <CustomFoodSheet open={!!custom} prefill={custom ?? undefined} onClose={() => setCustom(null)} onSaved={(f) => { setCustom(null); pick(f) }} />
     </Screen>
   )
 }

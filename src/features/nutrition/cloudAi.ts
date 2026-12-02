@@ -146,3 +146,40 @@ export async function visionJson<T>(images: string[], prompt: string, key: strin
   }
   throw new AiError(lastError)
 }
+
+export interface LabelValues {
+  name?: string
+  brand?: string
+  kcal: number
+  protein: number
+  carbs: number
+  fat: number
+  sugar?: number
+  salt?: number
+}
+
+const LABEL_PROMPT = `Lies die Nährwerttabelle auf dem Foto (Verpackung eines Lebensmittels).
+Gib die Werte PRO 100 g bzw. 100 ml zurück. Wenn nur kJ angegeben sind, rechne in kcal um (kJ / 4.184).
+Erkennst du Produktname oder Marke, gib sie mit an.
+Antworte NUR mit JSON: {"name":"","brand":"","kcal":0,"protein":0,"carbs":0,"fat":0,"sugar":0,"salt":0}
+Wenn keine Nährwerttabelle zu sehen ist: {"kcal":0}`
+
+export function parseLabel(text: string): LabelValues | null {
+  const a = text.indexOf('{')
+  const b = text.lastIndexOf('}')
+  if (a < 0 || b <= a) return null
+  try {
+    const j = JSON.parse(text.slice(a, b + 1)) as Record<string, unknown>
+    const n = (v: unknown) => Math.max(0, Number.parseFloat(String(v ?? '').replace(',', '.')) || 0)
+    if (!n(j.kcal)) return null
+    const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
+    return { name: str(j.name), brand: str(j.brand), kcal: Math.round(n(j.kcal)), protein: n(j.protein), carbs: n(j.carbs), fat: n(j.fat), sugar: j.sugar !== undefined ? n(j.sugar) : undefined, salt: j.salt !== undefined ? n(j.salt) : undefined }
+  } catch {
+    return null
+  }
+}
+
+/** Reads a photographed nutrition label (for products that are missing in the database). */
+export function readNutritionLabel(dataUrl: string, key: string, signal?: AbortSignal) {
+  return visionJson([dataUrl], LABEL_PROMPT, key, parseLabel, signal)
+}
