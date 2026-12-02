@@ -27,6 +27,8 @@ interface Snap {
 }
 
 const SNAP_W = 320
+/** localStorage flag: the camera was used before, so preloading it is worth it */
+export const CAM_USED = 'forge-cam-used'
 
 function drawSkeleton(ctx: CanvasRenderingContext2D, lm: Landmark[], w: number, h: number, bad: number[], accent: string) {
   const ok = (i: number) => (lm[i]?.visibility ?? 0) > 0.45
@@ -80,6 +82,7 @@ export function CameraCounter({
   cfg.current = settings
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const bgRef = useRef<HTMLVideoElement>(null)
   const analyzerRef = useRef<Analyzer | null>(null)
   const phaseRef = useRef<Phase>('setup')
   const snapsRef = useRef<Snap[]>([])
@@ -112,6 +115,9 @@ export function CameraCounter({
   const hold = ex.load === 'time'
   const accent = settings.accent
 
+  const [videoOn, setVideoOn] = useState(false)
+  useEffect(() => localStorage.setItem(CAM_USED, '1'), [])
+
   // ---------- camera stream ----------
   useEffect(() => {
     let stream: MediaStream | null = null
@@ -122,8 +128,8 @@ export function CameraCounter({
       .then((s) => {
         if (cancelled) return s.getTracks().forEach((t) => t.stop())
         stream = s
-        const v = videoRef.current
-        if (v) {
+        for (const v of [videoRef.current, bgRef.current]) {
+          if (!v) continue
           v.srcObject = s
           void v.play()
         }
@@ -188,6 +194,14 @@ export function CameraCounter({
   }, [])
 
   // ---------- detection loop ----------
+  // re-render only when what is shown changes, not on every camera frame
+  const shown = useRef('')
+  const showOut = useCallback((o: Output) => {
+    const k = `${o.status}|${o.hint ?? ''}|${o.bad?.join(',') ?? ''}|${o.holding ? 1 : 0}`
+    if (k === shown.current) return
+    shown.current = k
+    setOut(o)
+  }, [])
   useEffect(() => {
     let raf = 0
     let lastVideoTime = -1
@@ -251,7 +265,7 @@ export function CameraCounter({
             lastSnap = now
             capture(now)
           }
-          setOut(o)
+          showOut(o)
           if (o.undo) {
             setCount(a.count)
             setRepScores((s) => s.slice(0, -1))
@@ -297,7 +311,7 @@ export function CameraCounter({
               speak('Geschafft', cfg.current.voice)
             }
           }
-        } else setOut(o)
+        } else showOut(o)
       }
       raf = requestAnimationFrame(() => void loop())
     }
@@ -306,7 +320,7 @@ export function CameraCounter({
       stopped = true
       cancelAnimationFrame(raf)
     }
-  }, [loading, needsFace, accent, capture, keepProof, target])
+  }, [loading, needsFace, accent, capture, keepProof, target, showOut])
 
   // ---------- countdown ----------
   const start = () => {
@@ -399,8 +413,10 @@ export function CameraCounter({
   return (
     <Portal>
     <motion.div className="fixed inset-0 z-[70] bg-black text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <video ref={videoRef} playsInline muted autoPlay className={cx('absolute inset-0 h-full w-full object-cover', mirror && '-scale-x-100')} />
-      <canvas ref={canvasRef} className={cx('absolute inset-0 h-full w-full object-cover', mirror && '-scale-x-100')} />
+      {/* the whole camera image (what the detection sees), blurred copy fills the edges */}
+      <video ref={bgRef} playsInline muted autoPlay aria-hidden className={cx('absolute inset-0 h-full w-full scale-110 object-cover blur-2xl transition-opacity duration-500', mirror && '-scale-x-110', videoOn ? 'opacity-50' : 'opacity-0')} />
+      <video ref={videoRef} playsInline muted autoPlay onPlaying={() => setVideoOn(true)} className={cx('absolute inset-0 h-full w-full object-contain transition-opacity duration-500', mirror && '-scale-x-100', videoOn ? 'opacity-100' : 'opacity-0')} />
+      <canvas ref={canvasRef} className={cx('absolute inset-0 h-full w-full object-contain', mirror && '-scale-x-100')} />
       <AnimatePresence>
         {flash && (
           <motion.div
@@ -491,7 +507,7 @@ export function CameraCounter({
               <span className={cx('h-2 w-2 rounded-full', loading ? 'animate-pulse bg-white/60' : out.status === 'searching' ? 'bg-[#ffd60a]' : 'bg-[#30d158]')} />
               {loading ? 'Bewegungserkennung lädt …' : out.status === 'searching' ? (needsFace ? 'Kein Gesicht erkannt' : 'Noch kein Körper erkannt') : needsFace ? 'Gesicht erkannt' : 'Körper erkannt'}
             </div>
-            <button onClick={start} disabled={loading} className="press mt-3 flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-[var(--accent)] text-[17px] font-semibold disabled:opacity-40">
+            <button onClick={start} className="press mt-3 flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-[var(--accent)] text-[17px] font-semibold disabled:opacity-40">
               <Camera size={20} /> Start
             </button>
           </div>

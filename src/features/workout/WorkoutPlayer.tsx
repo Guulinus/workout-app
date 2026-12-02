@@ -13,7 +13,8 @@ import { ExerciseRow, LibraryScreen } from '@/features/exercises/LibraryScreen'
 import { platesFor, targetLabel } from '@/features/training/TrainingScreens'
 import { Button, Row, Section, Sheet, cx } from '@/ui'
 import { db } from '@/db/db'
-import { CameraCounter } from '@/features/camera/CameraCounter'
+import { CAM_USED, CameraCounter } from '@/features/camera/CameraCounter'
+import { preload } from '@/features/camera/engine'
 import { haptic } from '@/lib/haptics'
 import { buildSession, completeSession, freeSession, lastPerformance, newExerciseEntry, useWorkout } from './workoutStore'
 import { WorkoutSummary, type SummaryData } from './WorkoutSummary'
@@ -205,6 +206,15 @@ export function WorkoutPlayer() {
   const session = w.session
   const cur = session?.exercises[w.current]
   const ex = cur ? catalog?.get(cur.exerciseId) : undefined
+
+  // used the camera before: load the motion detection in the background so it opens instantly
+  const hasSession = !!session
+  useEffect(() => {
+    if (!hasSession || !catalog || !localStorage.getItem(CAM_USED)) return
+    const pushups = w.session?.exercises.some((e) => catalog.get(e.exerciseId)?.camera === 'pushup')
+    preload('pose', ...(pushups ? (['face'] as const) : []))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasSession, catalog])
   useEffect(() => {
     if (!cur || cur.exerciseId in last) return
     void lastPerformance(cur.exerciseId).then((l) => setLast((m) => ({ ...m, [cur.exerciseId]: l })))
@@ -388,7 +398,7 @@ export function WorkoutPlayer() {
                   </div>
 
                   {cur.sets.some((x) => !x.done) && (
-                    <div className="mx-4 mt-3">
+                    <div className="mx-4 mt-3" onPointerDown={() => preload(ex.camera === 'pushup' ? 'face' : 'pose')}>
                       <Button className="w-full" icon={Camera} onClick={() => setCam({ ei: w.current, si: cur.sets.findIndex((x) => !x.done) })}>
                         Mit Kamera {ex.load === 'time' ? 'messen' : 'zählen'}
                       </Button>

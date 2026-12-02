@@ -25,6 +25,15 @@ async function withDelegate<T>(make: (delegate: 'GPU' | 'CPU') => Promise<T>): P
   }
 }
 
+/** A tiny blank frame: the first inference compiles the GPU shaders (slow), so we do it before the user waits. */
+function blank(): HTMLCanvasElement {
+  const c = document.createElement('canvas')
+  c.width = 64
+  c.height = 64
+  c.getContext('2d')?.fillRect(0, 0, 64, 64)
+  return c
+}
+
 export function getPose(): Promise<PoseLandmarker> {
   pose ??= loadVision().then(({ v, files }) =>
     withDelegate((delegate) =>
@@ -36,7 +45,14 @@ export function getPose(): Promise<PoseLandmarker> {
         minPosePresenceConfidence: 0.5,
         minTrackingConfidence: 0.5,
       }),
-    ),
+    ).then((p) => {
+      try {
+        p.detectForVideo(blank(), nextTimestamp('pose'))
+      } catch {
+        /* warm-up only */
+      }
+      return p
+    }),
   )
   pose.catch(() => (pose = null))
   return pose
@@ -53,7 +69,14 @@ export function getPoseImage(): Promise<PoseLandmarker> {
         numPoses: 1,
         outputSegmentationMasks: true,
       }),
-    ),
+    ).then((p) => {
+      try {
+        p.detect(blank()).segmentationMasks?.forEach((m) => m.close())
+      } catch {
+        /* warm-up only */
+      }
+      return p
+    }),
   )
   poseImage.catch(() => (poseImage = null))
   return poseImage
@@ -67,10 +90,33 @@ export function getFace(): Promise<FaceDetector> {
         runningMode: 'VIDEO',
         minDetectionConfidence: 0.5,
       }),
-    ),
+    ).then((f) => {
+      try {
+        f.detectForVideo(blank(), nextTimestamp('face'))
+      } catch {
+        /* warm-up only */
+      }
+      return f
+    }),
   )
   face.catch(() => (face = null))
   return face
+}
+
+/**
+ * Start loading in the background while the user is still reading or setting up,
+ * so the camera is ready the moment it opens. Runs when the browser is idle.
+ */
+export function preload(...models: ('pose' | 'face' | 'poseImage')[]) {
+  const run = () => {
+    for (const m of models) {
+      const p = m === 'pose' ? getPose() : m === 'face' ? getFace() : getPoseImage()
+      p.catch(() => undefined)
+    }
+  }
+  const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }
+  if (w.requestIdleCallback) w.requestIdleCallback(run, { timeout: 1500 })
+  else setTimeout(run, 300)
 }
 
 /** Mean brightness (0..1) of a video frame, sampled on a tiny canvas. */

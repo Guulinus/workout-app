@@ -32,6 +32,8 @@ export type Route =
   | { name: 'challenges' }
   | { name: 'skills' }
   | { name: 'physique' }
+  | { name: 'posture' }
+  | { name: 'habits' }
   | { name: 'strengthTest' }
   | { name: 'skill'; id: string }
   | { name: 'records' }

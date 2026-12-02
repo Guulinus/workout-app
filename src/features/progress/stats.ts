@@ -157,6 +157,10 @@ export interface BadgeInput {
   skillStages?: number
   skillsMastered?: number
   challengesDone?: number
+  /** longest current habit streak, perfect habit days, posture checks done */
+  habitStreak?: number
+  perfectDays?: number
+  postureChecks?: number
 }
 
 const WEEK = 7 * 86400000
@@ -301,6 +305,10 @@ export function computeBadges(i: BadgeInput): Badge[] {
     b('skill3', 'progress', 'Akrobat', '3 Skills gemeistert', i.skillsMastered ?? 0, 3, 3),
     b('ch1', 'progress', 'Herausgefordert', 'Erste Herausforderung geschafft', i.challengesDone ?? 0, 1),
     b('ch5', 'progress', 'Siegesserie', '5 Herausforderungen geschafft', i.challengesDone ?? 0, 5, 3),
+    b('habit7', 'progress', 'Dranbleiber', 'Eine Gewohnheit 7 Tage in Folge', i.habitStreak ?? 0, 7),
+    b('habit30', 'progress', 'Eiserner Wille', 'Eine Gewohnheit 30 Tage in Folge', i.habitStreak ?? 0, 30, 3),
+    b('perfect10', 'progress', 'Perfekte Tage', '10 Tage alle Gewohnheiten erledigt', i.perfectDays ?? 0, 10, 2),
+    b('posture1', 'progress', 'Aufrecht', 'Ersten Haltungs-Check gemacht', i.postureChecks ?? 0, 1),
   ]
 }
 

@@ -1,4 +1,5 @@
 import { SkillToday } from '@/features/skills/SkillScreens'
+import { HabitsToday } from '@/features/habits/HabitScreens'
 import { ChallengeToday } from '@/features/progress/ChallengeViews'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Play, RotateCcw, Timer } from 'lucide-react'
@@ -147,7 +148,7 @@ export function TodayScreen() {
             </div>
           ))}
         </div>
-        {streak > 0 && <p className="mt-4 text-[14px] text-[color:var(--ink-2)]">{streak === 1 ? 'Wochenziel erreicht.' : `${streak} Wochen in Folge dein Ziel erreicht.`}</p>}
+        {streak > 0 && <p className="mt-4 text-[14px] text-[color:var(--ink-2)]">{thisWeek.length >= goalDays ? (streak === 1 ? 'Wochenziel erreicht.' : `${streak} Wochen in Folge dein Ziel erreicht.`) : `${streak} ${streak === 1 ? 'Woche' : 'Wochen'} in Folge geschafft. Noch ${goalDays - thisWeek.length} ${goalDays - thisWeek.length === 1 ? 'Training' : 'Trainings'} diese Woche, dann geht die Serie weiter.`}</p>}
       </section>
     ),
     next: (
@@ -197,14 +198,22 @@ export function TodayScreen() {
     badges: <NextBadge />,
     challenge: <ChallengeToday />,
     skill: <SkillToday />,
+    habits: <HabitsToday />,
   }
   const order = settings.todayCards ?? DEFAULT_TODAY
-  // show the new skill card once to people who customised their cards before it existed
+  // show new cards once to people who customised their cards before they existed
   useEffect(() => {
-    if (!settings.todayCards || (settings.cardsVersion ?? 1) >= 2) return
-    const list = settings.todayCards.filter((c) => c !== 'skill')
-    const at = list.indexOf('next') + 1
-    void saveSettings({ todayCards: [...list.slice(0, at), 'skill', ...list.slice(at)], cardsVersion: 2 })
+    const v = settings.cardsVersion ?? 1
+    if (!settings.todayCards || v >= 3) return
+    const add = (list: TodayCard[], c: TodayCard) => {
+      const rest = list.filter((x) => x !== c)
+      const at = rest.indexOf('next') + 1
+      return [...rest.slice(0, at), c, ...rest.slice(at)]
+    }
+    let list = settings.todayCards
+    if (v < 2) list = add(list, 'skill')
+    list = add(list, 'habits')
+    void saveSettings({ todayCards: list, cardsVersion: 3 })
   }, [settings.todayCards, settings.cardsVersion])
   return (
     <Screen title={profile?.name ? `${greeting}, ${profile.name}` : greeting} right={<span className="flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--color-ember)_16%,transparent)] px-2.5 py-1 text-[15px] font-bold text-[color:var(--color-ember)]" aria-label={`Serie: ${streak} Wochen`}><Flame size={17} className={streak > 0 ? "fill-current" : ""} /><span className="num">{streak}</span></span>}>

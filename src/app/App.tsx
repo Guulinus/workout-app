@@ -1,5 +1,7 @@
 import { ProductScreen } from '@/features/nutrition/ProductScreen'
 import { PhysiqueScreen } from '@/features/assess/PhysiqueScreen'
+import { PostureScreen } from '@/features/assess/PostureScreen'
+import { HabitAutoSync, HabitsScreen } from '@/features/habits/HabitScreens'
 import { StrengthTestScreen } from '@/features/assess/StrengthTestScreen'
 import { SkillScreen, SkillsScreen } from '@/features/skills/SkillScreens'
 import { ChallengesScreen } from '@/features/progress/ChallengeViews'
@@ -105,6 +107,10 @@ function RouteView({ route, tab }: { route: Route; tab: Tab }) {
       return <SkillsScreen />
     case 'physique':
       return <PhysiqueScreen />
+    case 'posture':
+      return <PostureScreen />
+    case 'habits':
+      return <HabitsScreen />
     case 'strengthTest':
       return <StrengthTestScreen />
     case 'skill':
@@ -252,6 +258,7 @@ export function App() {
         </ErrorBoundary>
       )}
       <Toasts />
+      <HabitAutoSync />
     </div>
   )
 }

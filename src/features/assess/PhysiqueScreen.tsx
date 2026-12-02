@@ -3,7 +3,8 @@ import { Camera, Check, ChevronRight, Loader2, RefreshCw, ScanLine, ShieldCheck,
 import { useEffect, useRef, useState } from 'react'
 import { useProfile, useSettings } from '@/app/hooks'
 import { db, saveSettings } from '@/db/db'
-import { getPose, getPoseImage, nextTimestamp } from '@/features/camera/engine'
+import { getPose, getPoseImage, nextTimestamp, preload } from '@/features/camera/engine'
+import { Guide, drawBody } from './scanParts'
 import { AiError, effectiveKey, toDataUrl, visionJson } from '@/features/nutrition/cloudAi'
 import { BodyMap } from '@/features/progress/BodyMap'
 import { beep, keepAwake, speak, unlockAudio } from '@/lib/device'
@@ -64,6 +65,9 @@ function checkPose(lm: Pt[] | undefined, pose: Pose): string | null {
 function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose: () => void }) {
   const settings = useSettings()
   const videoRef = useRef<HTMLVideoElement>(null)
+  const bgRef = useRef<HTMLVideoElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [dims, setDims] = useState<{ w: number; h: number } | null>(null)
   const [facing, setFacing] = useState<'user' | 'environment'>('user')
   const [step, setStep] = useState(0)
   const [hint, setHint] = useState<string | null>('Kamera startet …')
@@ -78,14 +82,16 @@ function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose
     let stream: MediaStream | null = null
     let cancelled = false
     void keepAwake(true)
+    preload('pose', 'poseImage')
     navigator.mediaDevices
       ?.getUserMedia({ video: { facingMode: facing, width: { ideal: 720 }, height: { ideal: 1280 } }, audio: false })
       .then((s) => {
         if (cancelled) return s.getTracks().forEach((t) => t.stop())
         stream = s
-        if (videoRef.current) {
-          videoRef.current.srcObject = s
-          void videoRef.current.play()
+        for (const v of [videoRef.current, bgRef.current]) {
+          if (!v) continue
+          v.srcObject = s
+          void v.play()
         }
       })
       .catch(() => setHint('Kein Zugriff auf die Kamera. Erlaube ihn in den Einstellungen.'))
@@ -112,6 +118,14 @@ function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose
           const lm = pl.detectForVideo(v, nextTimestamp('pose')).landmarks[0] as Pt[] | undefined
           const h = checkPose(lm, POSES[stepRef.current].id)
           setHint(h)
+          const c = canvasRef.current
+          if (c) {
+            if (c.width !== v.videoWidth) {
+              c.width = v.videoWidth
+              c.height = v.videoHeight
+            }
+            drawBody(c, lm, !h)
+          }
           const now = performance.now()
           if (h) okSince.current = 0
           else if (!okSince.current) okSince.current = now
@@ -201,12 +215,24 @@ function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose
   const p = POSES[step]
   return (
     <Portal>
-      <div className="fixed inset-0 z-[70] bg-black text-white">
-        <video ref={videoRef} playsInline muted autoPlay className={cx('absolute inset-0 h-full w-full object-cover', facing === 'user' && '-scale-x-100')} />
-        {/* outline to stand in */}
-        <svg viewBox="0 0 100 200" className="pointer-events-none absolute inset-x-0 top-[8%] mx-auto h-[80%] opacity-35" aria-hidden>
-          <path d="M50 8 a10 10 0 1 1 0.1 0 M38 30 h24 l14 6 l6 60 h-6 l-6-50 v54 l4 86 h-12 l-4-70 h-4 l-4 70 h-12 l4-86 v-54 l-6 50 h-6 l6-60 z" fill="none" stroke="white" strokeWidth="1.2" strokeDasharray="3 3" />
-        </svg>
+      <motion.div className="fixed inset-0 z-[70] overflow-hidden bg-black text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+        {/* blurred fill behind the full, uncropped camera image */}
+        <video ref={bgRef} playsInline muted autoPlay aria-hidden className={cx('absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-2xl', facing === 'user' && '-scale-x-110')} />
+        <video
+          ref={videoRef}
+          playsInline
+          muted
+          autoPlay
+          onLoadedMetadata={(e) => setDims({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })}
+          className={cx('absolute inset-0 h-full w-full object-contain transition-opacity duration-500', facing === 'user' && '-scale-x-100', dims ? 'opacity-100' : 'opacity-0')}
+        />
+        <canvas ref={canvasRef} className={cx('pointer-events-none absolute inset-0 h-full w-full object-contain', facing === 'user' && '-scale-x-100')} />
+        {dims && (
+          <svg viewBox={`0 0 ${dims.w} ${dims.h}`} preserveAspectRatio="xMidYMid meet" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
+            <Guide pose={p.id} w={dims.w} h={dims.h} />
+          </svg>
+        )}
+        {!dims && <div className="absolute inset-0 grid place-items-center"><Loader2 size={30} className="animate-spin text-white/60" /></div>}
         <div className="pt-safe absolute inset-x-0 top-0 flex items-center justify-between px-4">
           <button onClick={onClose} aria-label="Schliessen" className="press mt-2 grid h-10 w-10 place-items-center rounded-full bg-black/40 backdrop-blur"><X size={22} /></button>
           <div className="mt-2 text-center"><div className="text-[13px] text-white/70">Foto {step + 1} von {POSES.length}</div><div className="text-[17px] font-semibold">{p.title}</div></div>
@@ -227,7 +253,7 @@ function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose
             {p.optional && <button onClick={() => onDone(cap.current)} className="press mt-3 w-full text-[15px] font-medium text-white/70">Rückenfoto überspringen</button>}
           </div>
         </div>
-      </div>
+      </motion.div>
     </Portal>
   )
 }
@@ -297,6 +323,7 @@ export function PhysiqueScreen() {
   }
 
   const focus = (settings.physiqueFocus ?? []).map((f) => STATIONS[f].name)
+  useEffect(() => preload('pose', 'poseImage'), [])
 
   return (
     <Screen title="Körper-Scan" back>

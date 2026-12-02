@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Apple, Gauge, ScanLine, ArrowDownRight, ArrowUpRight, Camera, Dumbbell, Flame, Star, ChevronLeft, ChevronRight, Lock, Medal, Minus, Ruler, Trash2, Trophy } from 'lucide-react'
+import { bestStreak, perfectDays } from '@/features/habits/habits'
+import { Apple, Gauge, PersonStanding, Repeat, ScanLine, ArrowDownRight, ArrowUpRight, Camera, Dumbbell, Flame, Star, ChevronLeft, ChevronRight, Lock, Medal, Minus, Ruler, Trash2, Trophy } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCatalog, useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -68,8 +69,11 @@ export function useBadges(): Badge[] {
       skillStages: skills.reduce((a, s) => a + s.stage, 0),
       skillsMastered: skills.filter((s) => s.done).length,
       challengesDone: settings.challengesDone?.length ?? 0,
+      habitStreak: bestStreak(settings.habits ?? [], settings.habitLog, todayKey()),
+      perfectDays: perfectDays(settings.habits ?? [], settings.habitLog),
+      postureChecks: settings.postureChecks?.length ?? 0,
     })
-  }, [catalog, sessions, food, water, settings.waterGoalMl, settings.skills, settings.challengesDone, t.protein, profile])
+  }, [catalog, sessions, food, water, settings.waterGoalMl, settings.skills, settings.challengesDone, settings.habits, settings.habitLog, settings.postureChecks, t.protein, profile])
 
   // tell once about newly unlocked badges
   const unlocked = badges.filter((b) => b.unlocked).map((b) => b.id).join()
@@ -506,12 +510,15 @@ function AnalyseCards() {
   const push = useNav((n) => n.push)
   const scan = s.physiqueScans?.[s.physiqueScans.length - 1]
   const test = s.strengthTests?.[s.strengthTests.length - 1]
+  const posture = s.postureChecks?.[s.postureChecks.length - 1]
   const when = (d?: string) => (d ? `Zuletzt am ${new Date(`${d}T12:00:00`).toLocaleDateString('de-CH', { day: 'numeric', month: 'short' })}` : undefined)
   return (
     <div className="mx-4 mt-3 grid grid-cols-2 gap-2.5">
       {([
         [ScanLine, 'Körper-Scan', when(scan?.date) ?? 'Muskeln und Balance mit der Kamera messen', 'var(--color-sky)', () => push({ name: 'physique' })],
         [Gauge, 'Stärketest', test ? `${test.score} von 100. ${when(test.date)}` : 'Finde deine Grenzen, der Plan passt sich an', 'var(--accent)', () => push({ name: 'strengthTest' })],
+        [PersonStanding, 'Haltung', posture ? `${posture.score} von 100. ${when(posture.date)}` : 'Kopf, Schultern, Becken prüfen, mit Übungen', 'var(--color-sage)', () => push({ name: 'posture' })],
+        [Repeat, 'Gewohnheiten', s.habits?.length ? `${s.habits.length} aktiv, jeden Tag abhaken` : 'Kleine Dinge jeden Tag, mit Serie', 'var(--color-ember)', () => push({ name: 'habits' })],
       ] as const).map(([Icon, title, sub, color, go]) => (
         <button key={title} onClick={go} className="press flex flex-col items-start gap-2.5 rounded-[18px] bg-[var(--surface)] p-4 text-left shadow-[var(--shadow-soft)]">
           <span className="grid h-10 w-10 place-items-center rounded-[12px]" style={{ background: `color-mix(in srgb, ${color} 16%, transparent)`, color }}><Icon size={21} /></span>

@@ -189,7 +189,16 @@ export interface Session {
 // ---------- Settings ----------
 export type ThemeMode = 'auto' | 'light' | 'dark'
 export type DayKind = 'training' | 'rest'
-export type TodayCard = 'rings' | 'next' | 'rank' | 'readiness' | 'nutrition' | 'badges' | 'challenge' | 'skill'
+export type TodayCard = 'rings' | 'next' | 'rank' | 'readiness' | 'nutrition' | 'badges' | 'challenge' | 'skill' | 'habits'
+
+export interface PostureCheck {
+  id: string
+  date: string
+  score: number
+  findings: { id: string; title: string; severity: 1 | 2; value: string }[]
+  /** exercise ids of the daily routine (see posture.ts) */
+  routine: string[]
+}
 export interface Settings {
   id: 'app'
   theme: ThemeMode
@@ -229,6 +238,14 @@ export interface Settings {
   skills?: { id: string; stage: number; start: string; stageStart: string; attempts?: { stage: number; date: string; value: number }[]; done?: string }[]
   /** photo AI item name → product you scanned for it (see foodLinks.ts) */
   foodLinks?: Record<string, { foodId: string; n: number; last: number }>
+  /** daily habits (see habits.ts) */
+  habits?: { id: string; title: string; emoji: string; days?: number[]; auto?: 'workout' | 'protein' | 'water' | 'posture' | 'food'; created: string }[]
+  /** date → ids of the habits done that day */
+  habitLog?: Record<string, string[]>
+  /** posture checks, numbers only (last 20) */
+  postureChecks?: PostureCheck[]
+  /** days the posture routine was done */
+  postureDays?: string[]
   /** the 'take the strength test' hint on Today was dismissed */
   hideTestHint?: boolean
   /** strength test results (last 10) */
