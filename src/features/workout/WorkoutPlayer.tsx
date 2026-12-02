@@ -4,12 +4,13 @@ import { ArrowLeftRight, Camera, Check, ChevronLeft, ChevronRight, Info, MoreHor
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useActivePlan, useCatalog, useNow, useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
-import type { Feedback, SetLog } from '@/lib/types'
+import type { Exercise, Feedback, SetLog } from '@/lib/types'
+import { undoable } from '@/ui/feedback'
 import { beep, formatDuration, keepAwake, speak, unlockAudio } from '@/lib/device'
 import { candidates } from '@/features/plan/generator'
 import { ExerciseImage } from '@/features/exercises/ExerciseImage'
 import { ExerciseRow, LibraryScreen } from '@/features/exercises/LibraryScreen'
-import { targetLabel } from '@/features/training/TrainingScreens'
+import { platesFor, targetLabel } from '@/features/training/TrainingScreens'
 import { Button, Row, Section, Sheet, cx } from '@/ui'
 import { db } from '@/db/db'
 import { CameraCounter } from '@/features/camera/CameraCounter'
@@ -75,6 +76,42 @@ function RestBar() {
         </motion.div>
       )}
     </AnimatePresence>
+  )
+}
+
+/**
+ * Quick weight changes for the next open set, without the keyboard, plus which plates
+ * go on each side of the bar (or the weight per dumbbell).
+ */
+function WeightPad({ ex, sets, onSet }: { ex: Exercise; sets: SetLog[]; onSet: (si: number, kg: number) => void }) {
+  const si = sets.findIndex((s) => !s.done)
+  if (si < 0) return null
+  const kg = sets[si].weightKg ?? [...sets].reverse().find((s) => s.weightKg)?.weightKg ?? 0
+  const barbell = ex.requires.includes('barbell')
+  const bar = ex.requires.includes('ezbar') ? 10 : 20
+  const step = barbell ? 2.5 : ex.requires.includes('dumbbell') || ex.requires.includes('kettlebell') ? 1 : 2.5
+  const change = (d: number) => {
+    haptic('light')
+    onSet(si, Math.max(0, Math.round((kg + d) * 100) / 100))
+  }
+  const plates = barbell && kg >= bar ? platesFor(kg, bar) : []
+  return (
+    <div className="border-t border-[color:var(--line)] px-3 py-2.5">
+      <div className="flex items-center gap-1.5">
+        <span className="mr-1 text-[13px] font-medium text-[color:var(--ink-2)]">Satz {si + 1}</span>
+        {[-step * 2, -step].map((d) => <button key={d} onClick={() => change(d)} className="press num h-9 flex-1 rounded-[10px] bg-[var(--fill)] text-[15px] font-semibold">−{Math.abs(d)}</button>)}
+        <span className="num w-[4.5rem] text-center text-[17px] font-bold">{kg} kg</span>
+        {[step, step * 2].map((d) => <button key={d} onClick={() => change(d)} className="press num h-9 flex-1 rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-[15px] font-semibold text-[color:var(--accent)]">+{d}</button>)}
+      </div>
+      {barbell && (
+        <div className="mt-2 flex flex-wrap items-center gap-1 text-[13px] text-[color:var(--ink-2)]">
+          <span>Pro Seite:</span>
+          {kg < bar ? <span>leichter als die Stange ({bar} kg)</span> : plates.length ? plates.map((p, i) => <span key={i} className="num rounded-[6px] bg-[var(--fill)] px-1.5 py-0.5 font-semibold text-[color:var(--ink)]">{p}</span>) : <span>nur die Stange</span>}
+          {kg >= bar && <span className="text-[color:var(--ink-3)]">(Stange {bar} kg)</span>}
+        </div>
+      )}
+      {(ex.requires.includes('dumbbell') || ex.requires.includes('kettlebell')) && <div className="mt-1.5 text-[12px] text-[color:var(--ink-3)]">Gewicht pro Hantel</div>}
+    </div>
   )
 }
 
@@ -321,7 +358,7 @@ export function WorkoutPlayer() {
                     </div>
                     {cur.sets.map((s, si) => (
                       <div key={si} className={cx('grid grid-cols-[2.2rem_1fr_1fr_3rem] items-center gap-2 px-3 py-1.5 transition-colors', s.done && 'bg-[color-mix(in_srgb,var(--color-sage)_12%,transparent)]')}>
-                        <button onClick={() => !s.done && cur.sets.length > 1 && w.removeSet(w.current, si)} className="num text-left text-[17px] font-semibold text-[color:var(--ink-2)]" aria-label={`Satz ${si + 1}`}>{si + 1}</button>
+                        <button onClick={() => { if (s.done || cur.sets.length <= 1 || !session) return; const snap = session; const at = w.current; w.removeSet(w.current, si); undoable(`Satz ${si + 1} entfernt`, () => w.restore(snap, at)) }} className="num text-left text-[17px] font-semibold text-[color:var(--ink-2)]" aria-label={`Satz ${si + 1} entfernen`}>{si + 1}</button>
                         {ex.load === 'weight' ? (
                           <NumInput label={`Gewicht Satz ${si + 1}`} step={0.5} value={s.weightKg} done={s.done} onChange={(v) => w.updateSet(w.current, si, { weightKg: v })} />
                         ) : <span />}
@@ -344,6 +381,7 @@ export function WorkoutPlayer() {
                         </button>
                       </div>
                     ))}
+                    {ex.load === 'weight' && <WeightPad ex={ex} sets={cur.sets} onSet={(si, kg) => w.updateSet(w.current, si, { weightKg: kg })} />}
                     <button onClick={() => w.addSet(w.current)} className="flex h-11 w-full items-center justify-center gap-1.5 border-t border-[color:var(--line)] text-[15px] font-medium text-[color:var(--accent)] active:bg-[var(--fill)]">
                       <Plus size={18} /> Satz hinzufügen
                     </button>
@@ -428,7 +466,7 @@ export function WorkoutPlayer() {
       <Sheet open={menu} onClose={() => setMenu(false)} title="Training">
         <Section>
           <Row icon={Plus} iconColor="var(--color-sage)" title="Übung hinzufügen" onClick={() => { setMenu(false); setPicker(true) }} />
-          {cur && <Row icon={Trash2} iconColor="var(--color-sun)" title="Aktuelle Übung entfernen" onClick={() => { w.removeExercise(w.current); setMenu(false) }} />}
+          {cur && <Row icon={Trash2} iconColor="var(--color-sun)" title="Aktuelle Übung entfernen" onClick={() => { const snap = session; const at = w.current; w.removeExercise(w.current); setMenu(false); if (snap) undoable(`${ex?.title ?? 'Übung'} entfernt`, () => w.restore(snap, at)) }} />}
           <Row icon={Check} iconColor="var(--accent)" title="Training beenden" onClick={() => { setMenu(false); setFinishing(true) }} />
           <Row icon={X} iconColor="var(--color-danger)" title="Training verwerfen" destructive onClick={() => { setMenu(false); setDiscard(true) }} />
         </Section>

@@ -12,7 +12,7 @@ import { MEALS, fmt, makeEntry, mealForTime } from '@/features/nutrition/nutrien
 import { useTargets } from '@/features/nutrition/NutritionScreens'
 import { startOfWeek } from '@/features/today/TodayScreen'
 import { Button, Chip, Empty, Row, Screen, Section, Sheet, Stepper, TextField, Toggle, cx } from '@/ui'
-import { toast } from '@/ui/feedback'
+import { toast, undoable } from '@/ui/feedback'
 import { dayTotals, formatAmount, generateWeekPlan, isoWeek, perServing, recipeAsFood, servingGrams, shoppingFromPlan, weekDates } from './planning'
 
 export function useRecipes() {
@@ -188,7 +188,13 @@ export function RecipeScreen({ id, pick }: { id: string; pick?: { date: string; 
         {r.custom ? (
           <>
             <Row icon={Pencil} iconColor="var(--color-sky)" title="Bearbeiten" chevron onClick={() => push({ name: 'recipeEdit', id: r.id })} />
-            <Row icon={Trash2} iconColor="var(--color-danger)" title="Rezept löschen" destructive onClick={async () => { await db.recipes.delete(r.id); await db.mealPlan.where('date').aboveOrEqual('').filter((p) => p.recipeId === r.id).delete(); pop() }} />
+            <Row icon={Trash2} iconColor="var(--color-danger)" title="Rezept löschen" destructive onClick={async () => {
+              const planned = await db.mealPlan.filter((p) => p.recipeId === r.id).toArray()
+              await db.recipes.delete(r.id)
+              await db.mealPlan.bulkDelete(planned.map((p) => p.id))
+              pop()
+              undoable('Rezept gelöscht', async () => { await db.recipes.put(r); await db.mealPlan.bulkPut(planned) })
+            }} />
           </>
         ) : (
           <Row icon={Copy} iconColor="var(--color-sky)" title="Kopieren und anpassen" chevron onClick={() => push({ name: 'recipeEdit', copyOf: r.id })} />
@@ -577,7 +583,7 @@ export function ShoppingScreen() {
 
       {items && items.some((i) => i.checked) && (
         <div className="mx-4 mt-4">
-          <Button variant="tinted" className="w-full" icon={Trash2} onClick={() => db.shopping.bulkDelete(items.filter((i) => i.checked).map((i) => i.id))}>Erledigte entfernen</Button>
+          <Button variant="tinted" className="w-full" icon={Trash2} onClick={async () => { const gone = items.filter((i) => i.checked); await db.shopping.bulkDelete(gone.map((i) => i.id)); undoable(`${gone.length} ${gone.length === 1 ? 'Artikel' : 'Artikel'} entfernt`, () => db.shopping.bulkPut(gone)) }}>Erledigte entfernen</Button>
         </div>
       )}
     </Screen>

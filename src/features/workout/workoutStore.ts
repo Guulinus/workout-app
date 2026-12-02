@@ -137,6 +137,8 @@ interface WorkoutState {
   adjustRest: (deltaSec: number) => void
   stopRest: () => void
   discard: () => void
+  /** put back an earlier state (undo) */
+  restore: (s: Session, current: number) => void
 }
 
 export const useWorkout = create<WorkoutState>()(
@@ -178,6 +180,7 @@ export const useWorkout = create<WorkoutState>()(
       adjustRest: (d) => set((st) => (st.restUntil ? { restUntil: st.restUntil + d * 1000, restTotal: Math.max(1, st.restTotal + d) } : st)),
       stopRest: () => set({ restUntil: null }),
       discard: () => set({ session: null, current: 0, restUntil: null }),
+      restore: (s, current) => set({ session: s, current }),
     }),
     { name: 'forge-active-workout' },
   ),

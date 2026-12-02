@@ -7,25 +7,36 @@ import { haptic } from '@/lib/haptics'
 // ---------------------------------------------------------------------------
 // Toasts: short confirmations and error messages
 // ---------------------------------------------------------------------------
+interface ToastAction {
+  label: string
+  run: () => void | Promise<unknown>
+}
 interface Toast {
   id: number
   text: string
   kind: 'ok' | 'error'
+  action?: ToastAction
 }
 interface ToastState {
   toasts: Toast[]
-  show: (text: string, kind?: Toast['kind']) => void
+  show: (text: string, kind?: Toast['kind'], action?: ToastAction) => void
+  dismiss: (id: number) => void
 }
 let seq = 1
 export const useToasts = create<ToastState>((set) => ({
   toasts: [],
-  show: (text, kind = 'ok') => {
+  show: (text, kind = 'ok', action) => {
     const id = seq++
-    set((s) => ({ toasts: [...s.toasts.slice(-2), { id, text, kind }] }))
-    setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'error' ? 4000 : 2200)
+    set((s) => ({ toasts: [...s.toasts.slice(-2), { id, text, kind, action }] }))
+    // messages with a button stay longer so there is time to tap it
+    setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), action ? 5500 : kind === 'error' ? 4000 : 2200)
   },
+  dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 }))
-export const toast = (text: string, kind?: Toast['kind']) => useToasts.getState().show(text, kind)
+export const toast = (text: string, kind?: Toast['kind'], action?: ToastAction) => useToasts.getState().show(text, kind, action)
+
+/** Confirmation with a "Rückgängig" button for anything that was deleted or removed. */
+export const undoable = (text: string, undo: () => void | Promise<unknown>) => toast(text, 'ok', { label: 'Rückgängig', run: undo })
 
 export function Toasts() {
   const toasts = useToasts((s) => s.toasts)
@@ -40,10 +51,22 @@ export function Toasts() {
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: -16, opacity: 0, scale: 0.96 }}
             transition={{ type: 'spring', damping: 26, stiffness: 380 }}
-            className="glass flex max-w-sm items-center gap-2.5 rounded-full px-4 py-2.5 text-[15px] font-semibold"
+            className={`glass flex max-w-sm items-center gap-2.5 rounded-full py-2.5 text-[15px] font-semibold ${t.action ? 'pointer-events-auto pl-4 pr-2' : 'px-4'}`}
           >
             {t.kind === 'ok' ? <CheckCircle2 size={18} className="shrink-0 text-[color:var(--color-sage)]" /> : <AlertTriangle size={18} className="shrink-0 text-[color:var(--color-danger)]" />}
             <span>{t.text}</span>
+            {t.action && (
+              <button
+                onClick={() => {
+                  haptic('medium')
+                  useToasts.getState().dismiss(t.id)
+                  void t.action!.run()
+                }}
+                className="flex items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1 text-[14px] font-semibold text-white"
+              >
+                <RotateCcw size={14} /> {t.action.label}
+              </button>
+            )}
           </motion.div>
         ))}
       </AnimatePresence>

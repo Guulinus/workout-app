@@ -12,7 +12,7 @@ import { Button, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, cx 
 import { BodyMap, REGION_DE } from './BodyMap'
 import { ChallengeSection } from './ChallengeViews'
 import { RankCard } from './RankViews'
-import { toast } from '@/ui/feedback'
+import { toast, undoable } from '@/ui/feedback'
 import { computeRanks, tierOf } from './ranks'
 import { levelFromXp, totalXp } from './xp'
 import { computeBadges, muscleLoad, personalRecords, weekSummary, type Badge, type Region } from './stats'
@@ -492,7 +492,7 @@ export function PhotosScreen() {
       </div>
       <Sheet open={!!del} onClose={() => setDel(null)} title="Foto löschen?">
         <div className="mx-4 mt-3 space-y-2">
-          <Button variant="danger" className="w-full" onClick={async () => { if (del) await db.photos.delete(del.id); setDel(null) }}>Löschen</Button>
+          <Button variant="danger" className="w-full" onClick={async () => { if (del) { const ph = del; await db.photos.delete(ph.id); undoable('Foto gelöscht', () => db.photos.put(ph)) } setDel(null) }}>Löschen</Button>
           <Button variant="plain" className="w-full" onClick={() => setDel(null)}>Abbrechen</Button>
         </div>
       </Sheet>

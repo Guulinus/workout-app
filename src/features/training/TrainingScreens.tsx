@@ -13,6 +13,7 @@ import { GOALS } from '@/features/onboarding/Onboarding'
 import { formatDuration } from '@/lib/device'
 import { haptic } from '@/lib/haptics'
 import { ReminderSection } from './ReminderSection'
+import { undoable } from '@/ui/feedback'
 import { Button, Empty, Row, Screen, Section, Segmented, Sheet, Stepper } from '@/ui'
 
 export function targetLabel(t: PlanExercise, ex?: Exercise): string {
@@ -333,7 +334,13 @@ export function SessionScreen({ id }: { id: string }) {
       })}
       {s.note && <Section title="Notiz"><p className="px-4 py-3">{s.note}</p></Section>}
       <Section>
-        <Row icon={Trash2} iconColor="var(--color-danger)" title="Training löschen" destructive onClick={async () => { await db.proofs.where('sessionId').equals(id).delete(); await db.sessions.delete(id); pop() }} />
+        <Row icon={Trash2} iconColor="var(--color-danger)" title="Training löschen" destructive onClick={async () => {
+          const proofs = await db.proofs.where('sessionId').equals(id).toArray()
+          await db.proofs.where('sessionId').equals(id).delete()
+          await db.sessions.delete(id)
+          pop()
+          undoable('Training gelöscht', async () => { await db.sessions.put(s); await db.proofs.bulkPut(proofs) })
+        }} />
       </Section>
     </Screen>
   )

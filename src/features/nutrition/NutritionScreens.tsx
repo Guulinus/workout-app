@@ -15,7 +15,7 @@ import { findLink, forget, isSure, remember } from './foodLinks'
 import { Button, Portal, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, Toggle, cx } from '@/ui'
 import { useWorkout } from '@/features/workout/workoutStore'
 import { BarcodeScanner } from './BarcodeScanner'
-import { toast } from '@/ui/feedback'
+import { toast, undoable } from '@/ui/feedback'
 import { AlternativesCard } from './AlternativesCard'
 import { fileToBitmap, preloadFoodModel, recognizeFood, type Guess } from './foodAi'
 import { AiError, SHARED_KEY, analyzeFoodPhoto, effectiveKey, readNutritionLabel, toDataUrl, type AiItem, type AiResult } from './cloudAi'
@@ -271,13 +271,15 @@ export function NutritionScreen() {
                 </button>
               </div>
               {list.map((e) => (
-                <button key={e.id} onClick={() => setEdit(e)} className="flex w-full items-center gap-3 py-2 pl-8 pr-4 text-left active:bg-[var(--fill)]">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[15px]">{e.name}</div>
-                    <div className="text-[13px] text-[color:var(--ink-3)]">{fmt(e.grams)} g, {fmt(e.protein)} g Protein</div>
-                  </div>
-                  <span className="num shrink-0 text-[15px] text-[color:var(--ink-2)]">{fmt(e.kcal)}</span>
-                </button>
+                <SwipeToDelete key={e.id} onDelete={() => void deleteEntry(e)}>
+                  <button onClick={() => setEdit(e)} className="flex w-full items-center gap-3 bg-[var(--surface)] py-2 pl-8 pr-4 text-left active:bg-[var(--fill)]">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[15px]">{e.name}</div>
+                      <div className="text-[13px] text-[color:var(--ink-3)]">{fmt(e.grams)} g, {fmt(e.protein)} g Protein</div>
+                    </div>
+                    <span className="num shrink-0 text-[15px] text-[color:var(--ink-2)]">{fmt(e.kcal)}</span>
+                  </button>
+                </SwipeToDelete>
               ))}
               {list.length > 0 && <div className="h-2" />}
             </div>
@@ -314,6 +316,47 @@ export function NutritionScreen() {
   )
 }
 
+/** Delete a diary entry, with a way back. */
+async function deleteEntry(e: FoodEntry) {
+  await db.foodLog.delete(e.id)
+  haptic('medium')
+  undoable(`${e.name} gelöscht`, () => db.foodLog.put(e))
+}
+
+/** Row that reveals a delete button when swiped to the left (like iOS lists). */
+function SwipeToDelete({ children, onDelete }: { children: ReactNode; onDelete: () => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="relative overflow-hidden">
+      <button aria-label="Löschen" onClick={onDelete} className="absolute inset-y-0 right-0 flex w-[88px] items-center justify-center bg-[var(--color-danger)] text-white">
+        <Trash2 size={20} />
+      </button>
+      <motion.div
+        drag="x"
+        dragDirectionLock
+        dragConstraints={{ left: -88, right: 0 }}
+        dragElastic={{ left: 0.5, right: 0 }}
+        animate={{ x: open ? -88 : 0 }}
+        transition={{ type: 'spring', damping: 30, stiffness: 400 }}
+        onDragEnd={(_, info) => {
+          // a long swipe deletes right away, a short one shows the button
+          if (info.offset.x < -180) onDelete()
+          else setOpen(info.offset.x < -44)
+        }}
+        onClickCapture={(ev) => {
+          if (open) {
+            ev.stopPropagation()
+            setOpen(false)
+          }
+        }}
+        className="relative"
+      >
+        {children}
+      </motion.div>
+    </div>
+  )
+}
+
 function EntrySheet({ entry, onClose }: { entry: FoodEntry | null; onClose: () => void }) {
   const [grams, setGrams] = useState(0)
   const [meal, setMeal] = useState<Meal>('snack')
@@ -344,7 +387,7 @@ function EntrySheet({ entry, onClose }: { entry: FoodEntry | null; onClose: () =
       </Section>
       <div className="mx-4 mt-5 space-y-2">
         <Button className="w-full" onClick={save}>Speichern</Button>
-        <Button variant="danger" className="w-full" icon={Trash2} onClick={async () => { await db.foodLog.delete(entry.id); onClose() }}>Eintrag löschen</Button>
+        <Button variant="danger" className="w-full" icon={Trash2} onClick={async () => { onClose(); await deleteEntry(entry) }}>Eintrag löschen</Button>
       </div>
     </Sheet>
   )
