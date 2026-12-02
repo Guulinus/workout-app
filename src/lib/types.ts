@@ -227,6 +227,8 @@ export interface Settings {
   cyclePct?: number
   /** skill courses (handstand, pull-up …) */
   skills?: { id: string; stage: number; start: string; stageStart: string; attempts?: { stage: number; date: string; value: number }[]; done?: string }[]
+  /** photo AI item name → product you scanned for it (see foodLinks.ts) */
+  foodLinks?: Record<string, { foodId: string; n: number; last: number }>
   /** the 'take the strength test' hint on Today was dismissed */
   hideTestHint?: boolean
   /** strength test results (last 10) */

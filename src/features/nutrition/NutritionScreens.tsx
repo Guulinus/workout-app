@@ -10,6 +10,8 @@ import { DISHES } from '@/data/dishes'
 import { todayKey, uid } from '@/lib/id'
 import { macroTargets } from '@/lib/tdee'
 import type { DayKind, Food, FoodEntry, Meal, Settings } from '@/lib/types'
+import { haptic } from '@/lib/haptics'
+import { findLink, forget, isSure, remember } from './foodLinks'
 import { Button, Portal, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, Toggle, cx } from '@/ui'
 import { useWorkout } from '@/features/workout/workoutStore'
 import { BarcodeScanner } from './BarcodeScanner'
@@ -537,38 +539,125 @@ function BarcodeTab({ onPick, onCustom, initialCode }: { onPick: (f: Food) => vo
   )
 }
 
-function AiItemsCard({ result, onAdd }: { result: AiResult; onAdd: (items: AiItem[]) => void }) {
+export type PhotoItem = AiItem & { food?: Food; aiName: string }
+
+type Row = AiItem & { base: number; on: boolean; aiName: string; food?: Food; auto?: boolean; suggest?: Food }
+
+function AiItemsCard({ result, onAdd }: { result: AiResult; onAdd: (items: PhotoItem[]) => void }) {
+  const settings = useSettings()
   // grams can be adjusted per item; nutrients scale with the amount
-  const [rows, setRows] = useState(() => result.items.map((i) => ({ ...i, base: i.grams, on: true })))
+  const [rows, setRows] = useState<Row[]>(() => result.items.map((i) => ({ ...i, base: i.grams, on: true, aiName: i.name })))
+  const [scanFor, setScanFor] = useState<number | null>(null)
+  const [looking, setLooking] = useState(false)
+  const update = (k: number, patch: Partial<Row>) => setRows((rs) => rs.map((x, j) => (j === k ? { ...x, ...patch } : x)))
+
+  // products you scanned before for the same thing: sure ones are used directly, others suggested
+  useEffect(() => {
+    let off = false
+    void (async () => {
+      const links = ((await db.settings.get('app')) as Settings | undefined)?.foodLinks
+      const found = await Promise.all(result.items.map(async (i) => {
+        const l = findLink(links, i.name)
+        const food = l ? await db.foods.get(l.foodId) : undefined
+        return { l, food }
+      }))
+      if (off) return
+      setRows((rs) => rs.map((r, k) => {
+        const { l, food } = found[k] ?? {}
+        if (!l || !food) return r
+        return isSure(l) ? { ...r, food, auto: true } : { ...r, suggest: food }
+      }))
+    })()
+    return () => {
+      off = true
+    }
+  }, [result])
+
+  const link = async (k: number, food: Food) => {
+    update(k, { food, auto: false, suggest: undefined })
+    await rememberFood(food)
+    const cur = (await db.settings.get('app')) as Settings | undefined
+    await saveSettings({ foodLinks: remember(cur?.foodLinks, rows[k].aiName, food.id) })
+    haptic('medium')
+  }
+  const unlink = async (k: number) => {
+    const r = rows[k]
+    update(k, { food: undefined, auto: false })
+    // a wrong automatic match is forgotten
+    if (r.auto) await saveSettings({ foodLinks: forget(settings.foodLinks, r.aiName) })
+  }
+
+  const onScanned = async (code: string) => {
+    const k = scanFor
+    setScanFor(null)
+    if (k === null) return
+    setLooking(true)
+    try {
+      const r = await lookupBarcode(code)
+      if (r.kind === 'food') {
+        await link(k, r.food)
+        toast(`${r.food.name}: genaue Nährwerte übernommen`)
+      } else if (r.kind === 'product') toast('Das ist kein Lebensmittel.')
+      else toast('Produkt nicht gefunden, es bleibt bei der Schätzung.')
+    } catch {
+      const cached = await db.foods.where('barcode').equals(code).first()
+      if (cached) await link(k, cached)
+      else toast('Keine Verbindung, es bleibt bei der Schätzung.', 'error')
+    }
+    setLooking(false)
+  }
+
   const scaled = rows.map((r) => {
+    if (r.food) {
+      const n = forAmount(r.food.per100, r.grams)
+      return { ...r, name: r.food.name, kcal: Math.round(n.kcal), protein: Math.round(n.protein * 10) / 10, carbs: Math.round(n.carbs * 10) / 10, fat: Math.round(n.fat * 10) / 10 }
+    }
     const f = r.grams / Math.max(1, r.base)
     return { ...r, kcal: Math.round(r.kcal * f), protein: Math.round(r.protein * f * 10) / 10, carbs: Math.round(r.carbs * f * 10) / 10, fat: Math.round(r.fat * f * 10) / 10 }
   })
   const total = sumEntries(scaled.filter((r) => r.on))
   return (
     <>
-      <Section title={`Erkannt${result.confidence ? `, ${Math.round(result.confidence * 100)} % sicher` : ''}`} footer="Schätzung der KI. Passe die Mengen an, falls sie nicht stimmen.">
+      <Section title={`Erkannt${result.confidence ? `, ${Math.round(result.confidence * 100)} % sicher` : ''}`} footer="Schätzung der KI. Scanne den Barcode einer Packung, dann gelten die genauen Werte. Die App merkt sich das fürs nächste Mal.">
         {scaled.map((r, k) => (
-          <div key={k} className={cx('flex min-h-[60px] items-center gap-3 border-b border-[color:var(--line)] px-4 last:border-b-0', !r.on && 'opacity-45')}>
-            <button aria-label={r.on ? 'Abwählen' : 'Auswählen'} onClick={() => setRows(rows.map((x, j) => (j === k ? { ...x, on: !x.on } : x)))} className={cx('grid h-6 w-6 shrink-0 place-items-center rounded-full border-2', r.on ? 'border-[color:var(--color-sage)] bg-[var(--color-sage)] text-white' : 'border-[color:var(--ink-3)]')}>{r.on && <Check size={14} strokeWidth={3} />}</button>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[16px] font-medium">{r.name}</div>
-              <div className="num text-[13px] text-[color:var(--ink-2)]">{r.kcal} kcal, {fmt(r.protein)} g Protein</div>
+          <div key={k} className={cx('border-b border-[color:var(--line)] px-4 py-2.5 last:border-b-0', !r.on && 'opacity-45')}>
+            <div className="flex items-center gap-3">
+              <button aria-label={r.on ? 'Abwählen' : 'Auswählen'} onClick={() => update(k, { on: !r.on })} className={cx('grid h-6 w-6 shrink-0 place-items-center rounded-full border-2', r.on ? 'border-[color:var(--color-sage)] bg-[var(--color-sage)] text-white' : 'border-[color:var(--ink-3)]')}>{r.on && <Check size={14} strokeWidth={3} />}</button>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[16px] font-medium">{r.name}</div>
+                <div className="num text-[13px] text-[color:var(--ink-2)]">{r.kcal} kcal, {fmt(r.protein)} g Protein</div>
+              </div>
+              <Stepper value={r.grams} step={r.grams >= 100 ? 10 : 5} min={5} max={2000} format={(v) => `${v} g`} onChange={(v) => update(k, { grams: v })} />
             </div>
-            <Stepper value={r.grams} step={r.grams >= 100 ? 10 : 5} min={5} max={2000} format={(v) => `${v} g`} onChange={(v) => setRows(rows.map((x, j) => (j === k ? { ...x, grams: v } : x)))} />
+            <div className="ml-9 mt-1.5 flex flex-wrap items-center gap-1.5">
+              {r.food ? (
+                <span className="flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--color-sage)_16%,transparent)] py-1 pl-2.5 pr-1 text-[12px] font-semibold text-[color:var(--color-sage)]">
+                  <Check size={13} strokeWidth={3} />{r.auto ? 'Dein Produkt, automatisch' : 'Genaue Werte vom Barcode'}
+                  <button aria-label="Zurück zur Schätzung" onClick={() => void unlink(k)} className="grid h-5 w-5 place-items-center rounded-full bg-black/10"><X size={12} /></button>
+                </span>
+              ) : (
+                <>
+                  <button onClick={() => setScanFor(k)} className="press flex items-center gap-1 rounded-full bg-[var(--fill)] px-2.5 py-1 text-[12px] font-semibold text-[color:var(--accent)]"><Barcode size={13} /> Barcode scannen</button>
+                  {r.suggest && (
+                    <button onClick={() => void link(k, r.suggest!)} className="press max-w-[14rem] truncate rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-2.5 py-1 text-[12px] font-semibold text-[color:var(--accent)]">Wie letztes Mal: {r.suggest.name}?</button>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         ))}
       </Section>
       <div className="mx-4 mt-3">
-        <Button className="w-full" icon={Plus} disabled={!scaled.some((r) => r.on)} onClick={() => onAdd(scaled.filter((r) => r.on))}>
+        <Button className="w-full" icon={looking ? Loader2 : Plus} disabled={looking || !scaled.some((r) => r.on)} onClick={() => onAdd(scaled.filter((r) => r.on).map((r) => ({ name: r.name, grams: r.grams, kcal: r.kcal, protein: r.protein, carbs: r.carbs, fat: r.fat, food: r.food, aiName: r.aiName })))}>
           {fmt(total.kcal)} kcal eintragen
         </Button>
       </div>
+      {scanFor !== null && <BarcodeScanner onCode={(c) => void onScanned(c)} onClose={() => setScanFor(null)} />}
     </>
   )
 }
 
-function PhotoTab({ onPick, onAddItems }: { onPick: (f: Food) => void; onAddItems: (items: AiItem[]) => void }) {
+function PhotoTab({ onPick, onAddItems }: { onPick: (f: Food) => void; onAddItems: (items: PhotoItem[]) => void }) {
   const push = useNav((s) => s.push)
   const key = effectiveKey(useSettings().openrouterKey)
   const camRef = useRef<HTMLInputElement>(null)
@@ -768,6 +857,11 @@ export function AddFoodScreen({ meal, date, mode = 'search', code }: { meal: Mea
           onPick={pick}
           onAddItems={async (items) => {
             for (const i of items) {
+              if (i.food) {
+                await rememberFood(i.food)
+                await db.foodLog.put(makeEntry(i.food, i.grams, meal, date))
+                continue
+              }
               const f = 100 / Math.max(1, i.grams)
               const food: Food = { id: `ai:${uid()}`, name: i.name, per100: { kcal: Math.round(i.kcal * f), protein: i.protein * f, carbs: i.carbs * f, fat: i.fat * f }, source: 'quick' }
               await db.foodLog.put(makeEntry(food, i.grams, meal, date))
