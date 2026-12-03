@@ -63,7 +63,7 @@ function RestBar() {
   return (
     <AnimatePresence>
       {restUntil && left > 0 && (
-        <motion.div initial={{ y: 120 }} animate={{ y: 0 }} exit={{ y: 120 }} transition={{ type: 'spring', damping: 28, stiffness: 300 }} className="absolute inset-x-3 bottom-[calc(76px+var(--safe-bottom))] z-30 overflow-hidden rounded-[20px] bg-[#1d1d22] text-white shadow-2xl ring-1 ring-white/10 dark:bg-[#2c2c2e]">
+        <motion.div initial={{ transform: 'translateY(120px)' }} animate={{ transform: 'translateY(0px)' }} exit={{ transform: 'translateY(120px)' }} transition={{ type: 'spring', damping: 28, stiffness: 300 }} className="absolute inset-x-3 bottom-[calc(76px+var(--safe-bottom))] z-30 overflow-hidden rounded-[20px] bg-[#1d1d22] text-white shadow-2xl ring-1 ring-white/10 dark:bg-[#2c2c2e]">
           <div className="absolute inset-y-0 left-0 bg-[color-mix(in_srgb,var(--accent)_45%,transparent)] transition-[width] duration-300 ease-linear" style={{ width: `${(left / restTotal) * 100}%` }} />
           <div className="relative flex items-center gap-3 px-4 py-3">
             <div className="flex-1">
@@ -301,7 +301,7 @@ export function WorkoutPlayer() {
   const lastSets = cur ? last[cur.exerciseId] : undefined
 
   return (
-    <motion.div className="fixed inset-0 z-40 flex flex-col bg-[var(--bg)]" initial={{ y: '100%' }} animate={{ y: 0 }} transition={{ type: 'spring', damping: 32, stiffness: 300 }} onPointerDown={unlockAudio}>
+    <motion.div className="fixed inset-0 z-40 flex flex-col bg-[var(--bg)]" initial={{ transform: 'translateY(100%)' }} animate={{ transform: 'translateY(0%)' }} transition={{ type: 'spring', damping: 32, stiffness: 300 }} onPointerDown={unlockAudio}>
       {summary ? (
         <WorkoutSummary data={summary} onDone={() => { setSummary(null); close() }} />
       ) : (
@@ -341,7 +341,7 @@ export function WorkoutPlayer() {
             )}
             {cur && ex && (
               <AnimatePresence mode="wait">
-                <motion.div key={w.current} initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.2 }}>
+                <motion.div key={w.current} initial={{ opacity: 0, transform: 'translateX(30px)' }} animate={{ opacity: 1, transform: 'translateX(0px)' }} exit={{ opacity: 0, transform: 'translateX(-30px)' }} transition={{ duration: 0.2 }}>
                   <div className="mx-4 mt-4 flex gap-3.5">
                     <button onClick={() => setInfo(true)} className="press shrink-0" aria-label="Anleitung">
                       <ExerciseImage ex={ex} animate className="h-28 w-[168px]" rounded="rounded-[16px]" />

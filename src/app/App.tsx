@@ -5,7 +5,8 @@ import { HabitAutoSync, HabitsScreen } from '@/features/habits/HabitScreens'
 import { StrengthTestScreen } from '@/features/assess/StrengthTestScreen'
 import { SkillScreen, SkillsScreen } from '@/features/skills/SkillScreens'
 import { ChallengesScreen } from '@/features/progress/ChallengeViews'
-import { AnimatePresence, motion, useDragControls } from 'motion/react'
+import { motion } from 'motion/react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Apple, Dumbbell, LineChart, Sun, UserRound, type LucideIcon } from 'lucide-react'
 import { useActivePlan, useApplyTheme, useCatalogStore, useProfile, useSettings } from './hooks'
 import { useNav, type Entry, type Route, type Tab } from './nav'
@@ -51,7 +52,8 @@ function RootScreen({ tab }: { tab: Tab }) {
   }
 }
 
-function RouteView({ route, tab }: { route: Route; tab: Tab }) {
+// memo: when a screen is pushed on top, the one underneath must not re-render
+const RouteView = memo(function RouteView({ route, tab }: { route: Route; tab: Tab }) {
   switch (route.name) {
     case 'root':
       return <RootScreen tab={tab} />
@@ -126,51 +128,142 @@ function RouteView({ route, tab }: { route: Route; tab: Tab }) {
     case 'ranks':
       return <RanksScreen />
   }
+})
+
+// iOS-like push/pop. The slides run as Web Animations on the GPU (compositor), so they stay
+// at full frame rate even while React is busy building the new screen.
+const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
+const DURATION = 420
+const PARALLAX = -28 // % the screen underneath moves left
+const reduceMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** Slide an element horizontally to `toPct` % of its width, starting from wherever it is right now. */
+function slide(el: HTMLElement, toPct: number, ms = DURATION, done?: () => void) {
+  const w = el.offsetWidth || window.innerWidth
+  const cur = getComputedStyle(el).transform
+  const fromPx = cur && cur !== 'none' ? new DOMMatrixReadOnly(cur).m41 : 0
+  const toPx = (toPct / 100) * w
+  for (const a of el.getAnimations()) a.cancel()
+  el.style.transform = toPct ? `translate3d(${toPct}%,0,0)` : ''
+  if (reduceMotion || Math.abs(fromPx - toPx) < 0.5) {
+    done?.()
+    return
+  }
+  const anim = el.animate([{ transform: `translate3d(${fromPx}px,0,0)` }, { transform: `translate3d(${toPx}px,0,0)` }], { duration: ms, easing: EASE })
+  if (done) anim.onfinish = done
 }
 
-// iOS-like push/pop curve
-const EASE = [0.32, 0.72, 0, 1] as const
-const DURATION = 0.42
-
 /** One pushed screen. The top screen can be dragged back from the left edge. */
-function StackScreen({ e, tab, depth, top }: { e: Entry; tab: Tab; depth: number; top: number }) {
+function StackScreen({ e, tab, depth, top, leaving, animateIn, onGone }: { e: Entry; tab: Tab; depth: number; top: number; leaving: boolean; animateIn: boolean; onGone: (k: number) => void }) {
   const pop = useNav((s) => s.pop)
-  const drag = useDragControls()
-  const isTop = depth === top
-  const covered = depth === top - 1
+  const ref = useRef<HTMLDivElement>(null)
+  const isTop = !leaving && depth === top
+  const covered = !leaving && depth === top - 1
   // screens further down are fully hidden; they stay mounted to keep scroll position
-  const hidden = depth < top - 1
+  const hidden = !leaving && depth < top - 1
+  const mounted = useRef(false)
+
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (!mounted.current) {
+      mounted.current = true
+      if (animateIn && depth > 0) {
+        el.style.transform = 'translate3d(100%,0,0)'
+        slide(el, 0)
+      } else if (!isTop) el.style.transform = `translate3d(${PARALLAX}%,0,0)`
+      return
+    }
+    if (leaving) {
+      let gone = false
+      const finish = () => {
+        if (!gone) onGone(e.k)
+        gone = true
+      }
+      slide(el, 100, DURATION * 0.85, finish)
+      // safety net, e.g. when the tab is hidden while the animation runs
+      const t = setTimeout(finish, DURATION + 200)
+      return () => clearTimeout(t)
+    }
+    slide(el, isTop ? 0 : PARALLAX)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isTop, leaving])
+
+  // edge swipe back: follows the finger directly, then finishes with a slide
+  const onEdge = (ev: React.PointerEvent<HTMLDivElement>) => {
+    const el = ref.current
+    if (!el) return
+    const prev = el.previousElementSibling as HTMLElement | null
+    for (const a of [...el.getAnimations(), ...(prev?.getAnimations() ?? [])]) a.finish()
+    const w = el.offsetWidth
+    const x0 = ev.clientX
+    let dx = 0
+    let v = 0
+    let lx = x0
+    let lt = performance.now()
+    const strip = ev.currentTarget
+    try {
+      strip.setPointerCapture(ev.pointerId)
+    } catch {
+      /* pointer already gone */
+    }
+    const move = (m: PointerEvent) => {
+      dx = Math.max(0, m.clientX - x0)
+      const now = performance.now()
+      v = 0.7 * v + 0.3 * ((m.clientX - lx) / Math.max(1, now - lt))
+      lx = m.clientX
+      lt = now
+      el.style.transform = `translate3d(${dx}px,0,0)`
+      if (prev) prev.style.transform = `translate3d(${(PARALLAX / 100) * w * (1 - dx / w)}px,0,0)`
+    }
+    const up = () => {
+      strip.removeEventListener('pointermove', move)
+      strip.removeEventListener('pointerup', up)
+      strip.removeEventListener('pointercancel', up)
+      if (dx > w * 0.35 || (v > 0.4 && dx > 20)) pop()
+      else {
+        slide(el, 0, 260)
+        if (prev) slide(prev, PARALLAX, 260)
+      }
+    }
+    strip.addEventListener('pointermove', move)
+    strip.addEventListener('pointerup', up)
+    strip.addEventListener('pointercancel', up)
+  }
+
   return (
-    <motion.div
-      className={cx('absolute inset-0 bg-[var(--bg)]', hidden && 'invisible', isTop && depth > 0 && 'shadow-[-8px_0_24px_rgba(0,0,0,0.12)]')}
+    <div
+      ref={ref}
+      className={cx('absolute inset-0 bg-[var(--bg)]', hidden && 'invisible', (isTop || leaving) && depth > 0 && 'shadow-[-8px_0_24px_rgba(0,0,0,0.12)]')}
       style={{ zIndex: depth }}
-      initial={depth === 0 ? false : { x: '100%' }}
-      animate={{ x: isTop ? 0 : covered ? '-28%' : '-28%' }}
-      exit={{ x: '100%', transition: { duration: DURATION * 0.85, ease: EASE } }}
-      transition={{ duration: DURATION, ease: EASE }}
-      drag={isTop && depth > 0 ? 'x' : false}
-      dragListener={false}
-      dragControls={drag}
-      dragConstraints={{ left: 0, right: 0 }}
-      dragElastic={{ left: 0, right: 1 }}
-      dragMomentum={false}
-      onDragEnd={(_, info) => {
-        if (info.offset.x > 110 || info.velocity.x > 500) pop()
-      }}
       aria-hidden={!isTop}
     >
-      {covered && <div className="pointer-events-auto absolute inset-0 z-40" />}
+      {(covered || leaving) && <div className="pointer-events-auto absolute inset-0 z-40" />}
       <ErrorBoundary>
         <RouteView route={e.route} tab={tab} />
       </ErrorBoundary>
-      {isTop && depth > 0 && <div className="absolute inset-y-0 left-0 z-40 w-5 touch-none" onPointerDown={(ev) => drag.start(ev)} />}
-    </motion.div>
+      {isTop && depth > 0 && <div className="absolute inset-y-0 left-0 z-40 w-5 touch-none" onPointerDown={onEdge} />}
+    </div>
   )
 }
 
 function TabStack({ tab, active }: { tab: Tab; active: boolean }) {
   const stack = useNav((s) => s.stacks[tab])
+  // popped screens stay mounted until their slide-out is done
+  const [prev, setPrev] = useState(stack)
+  const [leaving, setLeaving] = useState<Entry[]>([])
+  if (prev !== stack) {
+    setPrev(stack)
+    const gone = prev.filter((x) => !stack.some((y) => y.k === x.k))
+    if (gone.length) setLeaving((l) => [...l, ...gone.filter((g) => !l.some((x) => x.k === g.k))])
+  }
+  const ready = useRef(false)
+  useEffect(() => {
+    ready.current = true
+  }, [])
+  const onGone = useCallback((k: number) => setLeaving((l) => l.filter((x) => x.k !== k)), [])
   const top = stack.length - 1
+  const list = [...stack.map((e) => ({ e, leaving: false })), ...leaving.map((e) => ({ e, leaving: true }))]
   return (
     <motion.div
       className={cx('absolute inset-0 overflow-hidden', !active && 'hidden')}
@@ -179,11 +272,9 @@ function TabStack({ tab, active }: { tab: Tab; active: boolean }) {
       initial={false}
       transition={{ duration: 0.16, ease: 'easeOut' }}
     >
-      <AnimatePresence initial={false}>
-        {stack.map((e, i) => (
-          <StackScreen key={e.k} e={e} tab={tab} depth={i} top={top} />
-        ))}
-      </AnimatePresence>
+      {list.map(({ e, leaving: l }, i) => (
+        <StackScreen key={e.k} e={e} tab={tab} depth={i} top={top} leaving={l} animateIn={ready.current} onGone={onGone} />
+      ))}
     </motion.div>
   )
 }
