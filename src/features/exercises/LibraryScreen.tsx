@@ -4,7 +4,8 @@ import { useCatalog, useProfile } from '@/app/hooks'
 import { useNav } from '@/app/nav'
 import { EQUIPMENT_DE, MUSCLE_DE, hasEquipment } from '@/lib/exercises'
 import type { Equipment, Exercise } from '@/lib/types'
-import { Chip, Screen, cx } from '@/ui'
+import { Chip, Screen } from '@/ui'
+import { offscreen, useProgressive } from '@/ui/progressive'
 import { ExerciseImage } from './ExerciseImage'
 
 const MUSCLE_GROUPS: { label: string; muscles: string[] }[] = [
@@ -32,7 +33,7 @@ export function filterExercises(list: Exercise[], q: string, group: string | nul
 
 export function ExerciseRow({ ex, onClick, right, subtitle }: { ex: Exercise; onClick: () => void; right?: React.ReactNode; subtitle?: React.ReactNode }) {
   return (
-    <button onClick={onClick} className="group flex w-full items-center gap-3 pl-3 text-left active:bg-[var(--fill)]">
+    <button onClick={onClick} style={offscreen(72)} className="group flex w-full items-center gap-3 pl-3 text-left active:bg-[var(--fill)]">
       <ExerciseImage ex={ex} className="h-14 w-14 shrink-0" />
       <div className="flex min-h-[72px] min-w-0 flex-1 items-center gap-2 border-b border-[color:var(--line)] py-2 pr-4 group-last:border-b-0">
         <div className="min-w-0 flex-1">
@@ -66,7 +67,7 @@ export function LibraryScreen({ onPick, title = 'Übungen', back, right }: { onP
     () => filterExercises(all, dq, group, mine && profile ? profile.equipment : null, stretch),
     [all, dq, group, mine, profile, stretch],
   )
-  const visible = list.slice(0, 120)
+  const { shown: visible, more } = useProgressive(list)
 
   return (
     <Screen title={title} back={back} right={right}>
@@ -110,7 +111,7 @@ export function LibraryScreen({ onPick, title = 'Übungen', back, right }: { onP
           ))}
         </div>
       )}
-      {list.length > visible.length && <p className={cx('mx-5 mt-3 text-center text-[13px] text-[color:var(--ink-3)]')}>Such nach einem Namen, um die restlichen {list.length - visible.length} zu sehen.</p>}
+      {more}
       {catalog && list.length === 0 && <p className="mx-8 mt-10 text-center text-[15px] text-[color:var(--ink-2)]">Keine Übung passt zu diesen Filtern. Schalte „Mein Equipment“ aus, um alle zu sehen.</p>}
     </Screen>
   )

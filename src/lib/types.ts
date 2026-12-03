@@ -167,7 +167,20 @@ export interface SessionExercise {
   exerciseId: string
   target: PlanExercise
   sets: SetLog[]
+  /** coaching hint from the plan or skill (e.g. "Pro Seite") */
   note?: string
+  /** your own note, carried over to the next time (e.g. "Sitz auf Stufe 4") */
+  myNote?: string
+  /** exercises with the same group id are a superset: done in turns, rest after each round */
+  group?: string
+}
+
+/** A workout you saved to start again later (e.g. "Mein Push-Tag"). */
+export interface WorkoutTemplate {
+  id: string
+  name: string
+  created: number
+  exercises: { exerciseId: string; target: PlanExercise; group?: string; myNote?: string }[]
 }
 
 export type Feedback = 'easy' | 'right' | 'hard'
@@ -246,6 +259,7 @@ export interface Settings {
   postureChecks?: PostureCheck[]
   /** days the posture routine was done */
   postureDays?: string[]
+  templates?: WorkoutTemplate[]
   /** the 'take the strength test' hint on Today was dismissed */
   hideTestHint?: boolean
   /** strength test results (last 10) */

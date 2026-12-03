@@ -62,8 +62,8 @@ interface NavState {
   pop: () => void
   popToRoot: () => void
   /** Workout player is a full-screen layer over everything */
-  workout: { dayId?: string; free?: boolean; skill?: string } | null
-  openWorkout: (w: { dayId?: string; free?: boolean; skill?: string }) => void
+  workout: { dayId?: string; free?: boolean; skill?: string; template?: string } | null
+  openWorkout: (w: { dayId?: string; free?: boolean; skill?: string; template?: string }) => void
   closeWorkout: () => void
 }
 

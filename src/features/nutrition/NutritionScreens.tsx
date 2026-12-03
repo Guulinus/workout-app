@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { motion } from 'motion/react'
 import { AlertTriangle, Barcode, Dumbbell, Moon, BookOpen, Check, CalendarRange, Camera, ChevronLeft, ChevronRight, Droplet, Heart, ImagePlus, Loader2, Minus, Plus, Search, ShoppingCart, Sparkles, Target, Trash2, X, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useProfile, useSettings } from '@/app/hooks'
+import { useProfile, useSetting, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
 import { db, saveSettings } from '@/db/db'
 import { BASIC_FOODS } from '@/data/foods'
@@ -164,7 +164,7 @@ function MacroBar({ label, value, target, color }: { label: string; value: numbe
 }
 
 function WaterCard({ date }: { date: string }) {
-  const goal = useSettings().waterGoalMl
+  const goal = useSetting((x) => x.waterGoalMl)
   const day = useLiveQuery(() => db.water.get(date), [date])
   const ml = day?.ml ?? 0
   const glasses = Math.ceil(goal / 250)
@@ -702,7 +702,7 @@ function AiItemsCard({ result, onAdd }: { result: AiResult; onAdd: (items: Photo
 
 function PhotoTab({ onPick, onAddItems }: { onPick: (f: Food) => void; onAddItems: (items: PhotoItem[]) => void }) {
   const push = useNav((s) => s.push)
-  const key = effectiveKey(useSettings().openrouterKey)
+  const key = effectiveKey(useSetting((x) => x.openrouterKey))
   const camRef = useRef<HTMLInputElement>(null)
   const libRef = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<string | null>(null)

@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { db } from '@/db/db'
 import { uid, todayKey } from '@/lib/id'
-import type { Exercise, Feedback, Plan, PlanExercise, Session, SessionExercise, SetLog } from '@/lib/types'
+import type { Exercise, Feedback, Plan, PlanExercise, Session, SessionExercise, SetLog, WorkoutTemplate } from '@/lib/types'
 import { adjustForDay, advancePlan, progressExercise, readinessScore } from '@/features/plan/progression'
 import { isDeloadWeek, nextBlock } from '@/features/plan/generator'
 import { newRecords } from '@/features/progress/stats'
@@ -36,6 +36,16 @@ export async function lastPerformance(exerciseId: string): Promise<SetLog[] | un
   return undefined
 }
 
+/** Your own note from the last time you did this exercise. */
+export async function lastNote(exerciseId: string): Promise<string | undefined> {
+  const sessions = await db.sessions.orderBy('startedAt').reverse().limit(60).toArray()
+  for (const s of sessions) {
+    const e = s.exercises.find((x) => x.exerciseId === exerciseId && x.myNote !== undefined)
+    if (e) return e.myNote || undefined
+  }
+  return undefined
+}
+
 function initialSets(t: PlanExercise, ex: Exercise | undefined, last?: SetLog[]): SetLog[] {
   return Array.from({ length: t.sets }, (_, i) => ({
     reps: ex?.load === 'time' ? 1 : (last?.[i]?.reps ?? t.repMin),
@@ -62,6 +72,20 @@ export async function buildSession(plan: Plan, dayId: string, catalog: Map<strin
     exercises.push({ exerciseId: pe.exerciseId, target, sets: initialSets(target, ex, last) })
   }
   return { id: uid(), planId: plan.id, dayId: day.id, dayName: day.name, startedAt: Date.now(), exercises, readiness, deload }
+}
+
+/** A workout from one of your templates. Not part of the plan, so the plan does not move on. */
+export async function templateSession(t: WorkoutTemplate, catalog: Map<string, Exercise>): Promise<Session> {
+  const exercises: SessionExercise[] = []
+  for (const e of t.exercises) {
+    const ex = catalog.get(e.exerciseId)
+    if (!ex) continue
+    const last = await lastPerformance(e.exerciseId)
+    // weights from your last time if you logged any, otherwise the ones saved in the template
+    const t = last?.some((s) => s.weightKg) ? { ...e.target, weightKg: undefined } : e.target
+    exercises.push({ exerciseId: e.exerciseId, target: t, sets: initialSets(t, ex, last), group: e.group, myNote: e.myNote })
+  }
+  return { id: uid(), dayName: t.name, startedAt: Date.now(), exercises }
 }
 
 export function freeSession(): Session {
@@ -133,6 +157,9 @@ interface WorkoutState {
   addExercise: (e: SessionExercise) => void
   replaceExercise: (ei: number, e: SessionExercise) => void
   removeExercise: (ei: number) => void
+  setNote: (ei: number, note: string) => void
+  /** replace the exercise list (supersets) */
+  setExercises: (list: SessionExercise[]) => void
   startRest: (sec: number) => void
   adjustRest: (deltaSec: number) => void
   stopRest: () => void
@@ -176,6 +203,8 @@ export const useWorkout = create<WorkoutState>()(
       replaceExercise: (ei, e) => set((st) => (st.session ? { session: { ...st.session, exercises: st.session.exercises.map((x, i) => (i === ei ? e : x)) } } : st)),
       removeExercise: (ei) =>
         set((st) => (st.session ? { session: { ...st.session, exercises: st.session.exercises.filter((_, i) => i !== ei) }, current: Math.max(0, Math.min(st.current, st.session.exercises.length - 2)) } : st)),
+      setNote: (ei, note) => set((st) => (st.session ? { session: { ...st.session, exercises: st.session.exercises.map((e, i) => (i === ei ? { ...e, myNote: note } : e)) } } : st)),
+      setExercises: (list) => set((st) => (st.session ? { session: { ...st.session, exercises: list } } : st)),
       startRest: (sec) => set({ restUntil: Date.now() + sec * 1000, restTotal: sec }),
       adjustRest: (d) => set((st) => (st.restUntil ? { restUntil: st.restUntil + d * 1000, restTotal: Math.max(1, st.restTotal + d) } : st)),
       stopRest: () => set({ restUntil: null }),

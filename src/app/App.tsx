@@ -1,15 +1,12 @@
-import { ProductScreen } from '@/features/nutrition/ProductScreen'
-import { PhysiqueScreen } from '@/features/assess/PhysiqueScreen'
-import { PostureScreen } from '@/features/assess/PostureScreen'
 import { HabitAutoSync, HabitsScreen } from '@/features/habits/HabitScreens'
-import { StrengthTestScreen } from '@/features/assess/StrengthTestScreen'
 import { SkillScreen, SkillsScreen } from '@/features/skills/SkillScreens'
 import { ChallengesScreen } from '@/features/progress/ChallengeViews'
 import { motion } from 'motion/react'
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Suspense, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Apple, Dumbbell, LineChart, Sun, UserRound, type LucideIcon } from 'lucide-react'
-import { useActivePlan, useApplyTheme, useCatalogStore, useProfile, useSettings } from './hooks'
+import { useActivePlan, useApplyTheme, useCatalogStore, useProfile, useSetting } from './hooks'
 import { useNav, type Entry, type Route, type Tab } from './nav'
+import { lazyPart, prefetchLazyParts } from './lazy'
 import { Onboarding } from '@/features/onboarding/Onboarding'
 import { TodayScreen } from '@/features/today/TodayScreen'
 import { HistoryScreen, PickExerciseScreen, PlanDayScreen, PlanSettingsScreen, SessionScreen, ToolsScreen, TrainingScreen } from '@/features/training/TrainingScreens'
@@ -20,14 +17,24 @@ import { BadgesScreen, PhotosScreen, ProgressScreen, RecordsScreen } from '@/fea
 import { TimerScreen } from '@/features/training/TimerScreen'
 import { SettingsScreen } from '@/features/profile/SettingsScreen'
 import { RanksScreen } from '@/features/progress/RankViews'
-import { useSettings as useAppSettings } from './hooks'
 import { AddFoodScreen, FoodScreen, NutritionGoalsScreen, NutritionScreen } from '@/features/nutrition/NutritionScreens'
-import { MealPlanScreen, RecipeEditScreen, RecipeScreen, RecipesScreen, ShoppingScreen } from '@/features/mealplan/MealPlanScreens'
 import { AppearanceScreen, DataScreen, DisplayInfoScreen, EditProfileScreen, EquipmentScreen, ProfileScreen, TrainingSettingsScreen } from '@/features/profile/ProfileScreens'
 import { useWorkout } from '@/features/workout/workoutStore'
 import { haptic } from '@/lib/haptics'
 import { cx } from '@/ui'
 import { ErrorBoundary, Toasts } from '@/ui/feedback'
+
+// rarely opened screens: loaded on demand, prefetched in idle time after start-up
+const mealPlan = () => import('@/features/mealplan/MealPlanScreens')
+const PhysiqueScreen = lazyPart(() => import('@/features/assess/PhysiqueScreen'), 'PhysiqueScreen')
+const PostureScreen = lazyPart(() => import('@/features/assess/PostureScreen'), 'PostureScreen')
+const StrengthTestScreen = lazyPart(() => import('@/features/assess/StrengthTestScreen'), 'StrengthTestScreen')
+const ProductScreen = lazyPart(() => import('@/features/nutrition/ProductScreen'), 'ProductScreen')
+const MealPlanScreen = lazyPart(mealPlan, 'MealPlanScreen')
+const RecipesScreen = lazyPart(mealPlan, 'RecipesScreen')
+const RecipeScreen = lazyPart(mealPlan, 'RecipeScreen')
+const RecipeEditScreen = lazyPart(mealPlan, 'RecipeEditScreen')
+const ShoppingScreen = lazyPart(mealPlan, 'ShoppingScreen')
 
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: 'today', label: 'Heute', icon: Sun },
@@ -240,7 +247,9 @@ function StackScreen({ e, tab, depth, top, leaving, animateIn, onGone }: { e: En
     >
       {(covered || leaving) && <div className="pointer-events-auto absolute inset-0 z-40" />}
       <ErrorBoundary>
-        <RouteView route={e.route} tab={tab} />
+        <Suspense fallback={null}>
+          <RouteView route={e.route} tab={tab} />
+        </Suspense>
       </ErrorBoundary>
       {isTop && depth > 0 && <div className="absolute inset-y-0 left-0 z-40 w-5 touch-none" onPointerDown={onEdge} />}
     </div>
@@ -283,7 +292,7 @@ function TabBar() {
   const { tab, setTab } = useNav()
   const running = useWorkout((s) => s.session)
   const openWorkout = useNav((s) => s.openWorkout)
-  const labels = useAppSettings().tabLabels !== false
+  const labels = useSetting((s) => s.tabLabels) !== false
   return (
     <div className="tabbar pointer-events-none absolute inset-x-0 z-30 flex flex-col items-stretch gap-2 px-4">
       {running && tab !== 'today' && (
@@ -321,12 +330,15 @@ function TabBar() {
 }
 
 export function App() {
-  const settings = useSettings()
-  useApplyTheme(settings)
+  useApplyTheme()
   const profile = useProfile()
   const plan = useActivePlan()
   const error = useCatalogStore((s) => s.error)
   const { tab, visited, workout } = useNav()
+  const ready = !!profile && !!plan
+  useEffect(() => {
+    if (ready) prefetchLazyParts()
+  }, [ready])
 
   if (profile === null || plan === null)
     return (

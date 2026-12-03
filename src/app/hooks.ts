@@ -1,6 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
+import { liveQuery } from 'dexie'
 import { create } from 'zustand'
+import { useShallow } from 'zustand/react/shallow'
 import { DEFAULT_SETTINGS, db } from '@/db/db'
 import { loadCatalog } from '@/lib/exercises'
 import type { Exercise, Settings } from '@/lib/types'
@@ -10,9 +12,53 @@ export function useProfile() {
   return useLiveQuery(() => db.profile.get('me'), [], null)
 }
 
+// ---------- settings ----------
+// One shared subscription for the whole app instead of one database query per component.
+// The object only changes when the settings change, so memoised parts can skip re-rendering.
+interface SettingsState {
+  s: Settings
+  /** undefined until the database answered, then whether settings were ever saved */
+  saved: boolean | undefined
+}
+const useSettingsStore = create<SettingsState>(() => ({ s: DEFAULT_SETTINGS, saved: undefined }))
+let watching = false
+const same = (a: unknown, b: unknown) => a === b || (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null && JSON.stringify(a) === JSON.stringify(b))
+function watchSettings() {
+  if (watching) return
+  watching = true
+  liveQuery(() => db.settings.get('app')).subscribe({
+    next: (v) => {
+      const prev = useSettingsStore.getState().s
+      const next = { ...DEFAULT_SETTINGS, ...(v ?? {}) } as Record<string, unknown>
+      // keep the old reference of every field that did not change, so selectors stay equal
+      const old = prev as unknown as Record<string, unknown>
+      for (const k of Object.keys(next)) if (k in old && same(old[k], next[k])) next[k] = old[k]
+      const keys = Object.keys(next)
+      const unchanged = keys.length === Object.keys(old).length && keys.every((k) => next[k] === old[k])
+      useSettingsStore.setState({ s: unchanged ? prev : (next as unknown as Settings), saved: !!v })
+    },
+    error: () => {
+      watching = false
+    },
+  })
+}
+
+/** All settings. Re-renders on every settings change: prefer useSetting for a few fields. */
 export function useSettings(): Settings {
-  const s = useLiveQuery(() => db.settings.get('app'), [])
-  return { ...DEFAULT_SETTINGS, ...(s ?? {}) }
+  watchSettings()
+  return useSettingsStore((x) => x.s)
+}
+
+/** Only the picked part of the settings; re-renders only when that part changes (shallow compare). */
+export function useSetting<T>(pick: (s: Settings) => T): T {
+  watchSettings()
+  return useSettingsStore(useShallow((x) => pick(x.s)))
+}
+
+/** Whether the settings were loaded yet (undefined) and ever saved. */
+export const useSettingsSaved = () => {
+  watchSettings()
+  return useSettingsStore((x) => x.saved)
 }
 
 export function useActivePlan() {
@@ -54,8 +100,9 @@ export function useCatalog() {
  * first paint. iOS takes the status bar colour from the first frame; flipping
  * light → dark after the database loaded left it white.
  */
-export function useApplyTheme(settings: Settings) {
-  const loaded = useLiveQuery(() => db.settings.get('app').then((s) => !!s || 'none'), [])
+export function useApplyTheme() {
+  const settings = useSetting((s) => ({ theme: s.theme, haptics: s.haptics, adjTop: s.adjTop, adjBottom: s.adjBottom, accent: s.accent }))
+  const loaded = useSettingsSaved() !== undefined
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
   const stored = localStorage.getItem('forge-theme') as Settings['theme'] | null
   // until the database answered, keep what the page started with

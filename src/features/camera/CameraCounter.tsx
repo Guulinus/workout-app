@@ -9,7 +9,7 @@ import { uid } from '@/lib/id'
 import type { Exercise } from '@/lib/types'
 import { Portal, cx } from '@/ui'
 import { ISSUES, createAnalyzer, setupHint, type Analyzer, type Output, type PushupMode } from './analyzers'
-import { getFace, getPose, luminance, nextTimestamp, resetModel } from './engine'
+import { CAM_USED, getFace, getPose, luminance, nextTimestamp, resetModel } from './engine'
 import { BONES, type Landmark } from './geometry'
 
 export interface CameraResult {
@@ -28,7 +28,6 @@ interface Snap {
 
 const SNAP_W = 320
 /** localStorage flag: the camera was used before, so preloading it is worth it */
-export const CAM_USED = 'forge-cam-used'
 
 function drawSkeleton(ctx: CanvasRenderingContext2D, lm: Landmark[], w: number, h: number, bad: number[], accent: string) {
   const ok = (i: number) => (lm[i]?.visibility ?? 0) > 0.45

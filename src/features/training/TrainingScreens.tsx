@@ -1,10 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ArrowLeftRight, CalendarDays, PersonStanding, Dumbbell, History, Info, ListPlus, Play, Plus, RefreshCw, Settings2, ShieldCheck, Timer, Trash2, Zap } from 'lucide-react'
+import { ArrowLeftRight, BookmarkPlus, CalendarDays, PersonStanding, Dumbbell, History, Info, Link2, ListPlus, PenLine, Play, Plus, RefreshCw, Settings2, ShieldCheck, Timer, Trash2, Zap } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useActivePlan, useCatalog, useProfile } from '@/app/hooks'
+import { useActivePlan, useCatalog, useProfile, useSetting } from '@/app/hooks'
 import { useNav } from '@/app/nav'
-import { db } from '@/db/db'
-import type { Exercise, Plan, PlanExercise } from '@/lib/types'
+import { db, getSettings, saveSettings } from '@/db/db'
+import type { Exercise, Plan, PlanExercise, Session, WorkoutTemplate } from '@/lib/types'
 import { candidates, generatePlan, isDeloadWeek, nextBlock } from '@/features/plan/generator'
 import { oneRepMax } from '@/features/plan/progression'
 import { ExerciseImage } from '@/features/exercises/ExerciseImage'
@@ -13,7 +13,9 @@ import { GOALS } from '@/features/onboarding/Onboarding'
 import { formatDuration } from '@/lib/device'
 import { haptic } from '@/lib/haptics'
 import { ReminderSection } from './ReminderSection'
-import { undoable } from '@/ui/feedback'
+import { toast, undoable } from '@/ui/feedback'
+import { groupOf, templateFrom } from '@/features/workout/supersets'
+import { useProgressive } from '@/ui/progressive'
 import { Button, Empty, Row, Screen, Section, Segmented, Sheet, Stepper } from '@/ui'
 
 export function targetLabel(t: PlanExercise, ex?: Exercise): string {
@@ -70,6 +72,7 @@ export function TrainingScreen() {
       <button onClick={() => openWorkout({ free: true })} className="press mx-auto mt-3 flex items-center gap-1.5 px-3 py-1.5 text-[15px] font-medium text-[color:var(--accent)]">
         <Zap size={16} /> Freies Training starten
       </button>
+      <TemplatesSection />
       <h2 className="mx-8 mb-1.5 mt-5 text-[13px] font-medium text-[color:var(--ink-2)]">Mehr</h2>
       <div className="mx-4 grid grid-cols-2 gap-2.5">
         {([
@@ -89,6 +92,46 @@ export function TrainingScreen() {
       </div>
     </Screen>
   )
+}
+
+/** Your saved workouts: one tap starts one. */
+function TemplatesSection() {
+  const templates = useSetting((s) => s.templates)
+  const openWorkout = useNav((s) => s.openWorkout)
+  if (!templates?.length) return null
+  const remove = async (t: WorkoutTemplate) => {
+    const before = (await getSettings()).templates ?? []
+    await saveSettings({ templates: before.filter((x) => x.id !== t.id) })
+    undoable(`Vorlage „${t.name}“ gelöscht`, async () => {
+      const now = (await getSettings()).templates ?? []
+      await saveSettings({ templates: now.some((x) => x.id === t.id) ? now : [...now, t].sort((a, b) => a.created - b.created) })
+    })
+  }
+  return (
+    <Section title="Meine Vorlagen">
+      {templates.map((t) => {
+        const supersets = new Set(t.exercises.map((e) => e.group).filter(Boolean)).size
+        return (
+          <Row
+            key={t.id}
+            leading={<span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--color-sky)_16%,transparent)] text-[color:var(--color-sky)]"><Play size={16} fill="currentColor" /></span>}
+            title={t.name}
+            subtitle={`${t.exercises.length} Übungen${supersets ? `, ${supersets} ${supersets === 1 ? 'Supersatz' : 'Supersätze'}` : ''}`}
+            onClick={() => { haptic(); openWorkout({ template: t.id }) }}
+            right={<span role="button" tabIndex={0} aria-label={`Vorlage ${t.name} löschen`} onClick={(e) => { e.stopPropagation(); void remove(t) }} onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); void remove(t) } }} className="press -my-2 grid h-10 w-10 place-items-center text-[color:var(--ink-3)]"><Trash2 size={18} /></span>}
+          />
+        )
+      })}
+    </Section>
+  )
+}
+
+async function saveAsTemplate(s: Session) {
+  const st = await getSettings()
+  const t = templateFrom(s, s.dayName)
+  await saveSettings({ templates: [...(st.templates ?? []), t] })
+  haptic('medium')
+  toast(`Vorlage „${t.name}“ gespeichert. Du findest sie unter Training.`)
 }
 
 // ---------------------------------------------------------------------------
@@ -262,10 +305,12 @@ export function HistoryScreen() {
     }
     return [...m.entries()]
   }, [sessions])
+  // months, each with its sessions; only the first months are drawn until you scroll
+  const { shown, more } = useProgressive(groups, 4, 6)
   return (
     <Screen title="Verlauf" back="Training">
       {sessions && sessions.length === 0 && <Empty icon={History} title="Noch keine Trainings" text="Nach deinem ersten Training siehst du hier jede Einheit mit Sätzen und Gewichten." />}
-      {groups.map(([month, list]) => (
+      {shown.map(([month, list]) => (
         <Section key={month} title={month}>
           {list!.map((s) => {
             const vol = s.exercises.reduce((a, e) => a + e.sets.filter((x) => x.done).reduce((b, x) => b + x.reps * (x.weightKg ?? 0), 0), 0)
@@ -282,6 +327,7 @@ export function HistoryScreen() {
           })}
         </Section>
       ))}
+      {more}
     </Screen>
   )
 }
@@ -311,7 +357,7 @@ export function SessionScreen({ id }: { id: string }) {
         const done = e.sets.filter((x) => x.done)
         if (!done.length) return null
         return (
-          <Section key={i} title={ex?.title ?? e.exerciseId}>
+          <Section key={i} title={<span className="inline-flex items-center gap-1.5">{ex?.title ?? e.exerciseId}{groupOf(s.exercises, i).length > 1 && <Link2 size={13} aria-label="Supersatz" />}</span>} footer={e.myNote ? <span className="inline-flex items-center gap-1.5"><PenLine size={13} /> {e.myNote}</span> : undefined}>
             {done.map((x, j) => {
               const proof = x.proofId ? byId.get(x.proofId) : undefined
               return (
@@ -334,6 +380,7 @@ export function SessionScreen({ id }: { id: string }) {
       })}
       {s.note && <Section title="Notiz"><p className="px-4 py-3">{s.note}</p></Section>}
       <Section>
+        <Row icon={BookmarkPlus} iconColor="var(--color-sky)" title="Als Vorlage speichern" onClick={() => void saveAsTemplate(s)} />
         <Row icon={Trash2} iconColor="var(--color-danger)" title="Training löschen" destructive onClick={async () => {
           const proofs = await db.proofs.where('sessionId').equals(id).toArray()
           await db.proofs.where('sessionId').equals(id).delete()

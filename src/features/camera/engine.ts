@@ -156,3 +156,6 @@ export function resetModel(model: 'pose' | 'face') {
     face = null
   }
 }
+
+/** Set once the camera counter was used, so later workouts warm the model up early. */
+export const CAM_USED = 'forge-cam-used'

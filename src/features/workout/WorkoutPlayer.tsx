@@ -1,22 +1,23 @@
 import { buildSkillSession, skillById } from '@/features/skills/skillLogic'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeftRight, Camera, Check, ChevronLeft, ChevronRight, Info, MoreHorizontal, Pause, Play, Plus, ShieldCheck, SkipForward, Trash2, X } from 'lucide-react'
+import { ArrowLeftRight, BookmarkPlus, Camera, Check, ChevronLeft, ChevronRight, Info, Link2, MoreHorizontal, Pause, PenLine, Play, Plus, ShieldCheck, SkipForward, Trash2, Unlink, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useActivePlan, useCatalog, useNow, useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
 import type { Exercise, Feedback, SetLog } from '@/lib/types'
-import { undoable } from '@/ui/feedback'
+import { toast, undoable } from '@/ui/feedback'
 import { beep, formatDuration, keepAwake, speak, unlockAudio } from '@/lib/device'
 import { candidates } from '@/features/plan/generator'
 import { ExerciseImage } from '@/features/exercises/ExerciseImage'
 import { ExerciseRow, LibraryScreen } from '@/features/exercises/LibraryScreen'
 import { platesFor, targetLabel } from '@/features/training/TrainingScreens'
 import { Button, Row, Section, Sheet, cx } from '@/ui'
-import { db } from '@/db/db'
-import { CAM_USED, CameraCounter } from '@/features/camera/CameraCounter'
-import { preload } from '@/features/camera/engine'
+import { db, getSettings, saveSettings } from '@/db/db'
+import { CameraCounter } from '@/features/camera/LazyCamera'
+import { CAM_USED, preload } from '@/features/camera/engine'
 import { haptic } from '@/lib/haptics'
-import { buildSession, completeSession, freeSession, lastPerformance, newExerciseEntry, useWorkout } from './workoutStore'
+import { buildSession, completeSession, freeSession, lastNote, lastPerformance, newExerciseEntry, templateSession, useWorkout } from './workoutStore'
+import { afterSet, groupOf, linkNext, templateFrom, unlink } from './supersets'
 import { WorkoutSummary, type SummaryData } from './WorkoutSummary'
 import { GROUP_DE, computeRanks, step, tierOf } from '@/features/progress/ranks'
 import { levelFromXp, totalXp, xpForSession } from '@/features/progress/xp'
@@ -170,6 +171,7 @@ export function WorkoutPlayer() {
   const [hold, setHold] = useState<{ ei: number; si: number; seconds: number } | null>(null)
   const [cam, setCam] = useState<{ ei: number; si: number } | null>(null)
   const [summary, setSummary] = useState<SummaryData | null>(null)
+  const [saveAs, setSaveAs] = useState<string | null>(null)
 
   // create the session once per opening (never again after finishing)
   const built = useRef(false)
@@ -179,7 +181,7 @@ export function WorkoutPlayer() {
       built.current = true
       return
     }
-    if (!catalog || (!req.free && !req.skill && !plan)) return
+    if (!catalog || (!req.free && !req.skill && !req.template && !plan)) return
     built.current = true
     if (req.skill) {
       // read the progress straight from the database: the settings hook may still be loading
@@ -187,6 +189,12 @@ export function WorkoutPlayer() {
       void Promise.all([db.settings.get('app'), db.sessions.toArray()]).then(([st, all]) => {
         const p = st?.skills?.find((x) => x.id === req.skill)
         w.start(skill && p ? buildSkillSession(skill, p, all, catalog) : freeSession())
+      })
+    } else if (req.template) {
+      const id = req.template
+      void db.settings.get('app').then(async (st) => {
+        const t = st?.templates?.find((x) => x.id === id)
+        w.start(t ? await templateSession(t, catalog) : freeSession())
       })
     } else if (req.free) w.start(freeSession())
     else if (plan) void buildSession(plan, req.dayId ?? plan.days[plan.nextDay].id, catalog).then(w.start)
@@ -217,7 +225,14 @@ export function WorkoutPlayer() {
   }, [hasSession, catalog])
   useEffect(() => {
     if (!cur || cur.exerciseId in last) return
-    void lastPerformance(cur.exerciseId).then((l) => setLast((m) => ({ ...m, [cur.exerciseId]: l })))
+    const id = cur.exerciseId
+    void Promise.all([lastPerformance(id), lastNote(id)]).then(([l, note]) => {
+      setLast((m) => ({ ...m, [id]: l }))
+      // your note from last time comes along (until you change or clear it)
+      const list = useWorkout.getState().session?.exercises ?? []
+      const at = list.findIndex((e) => e.exerciseId === id && e.myNote === undefined)
+      if (note && at >= 0) useWorkout.getState().setNote(at, note)
+    })
   }, [cur, last])
 
   const totals = useMemo(() => {
@@ -244,22 +259,33 @@ export function WorkoutPlayer() {
         if (Object.keys(patch).length) w.updateSet(w.current, j, patch)
       }
     })
-    const remaining = cur.sets.filter((x, j) => !x.done && j !== si).length
-    const lastExercise = w.current >= (session?.exercises.length ?? 1) - 1
-    if (remaining === 0 && lastExercise) {
+    // where next: the superset partner (no rest), or rest and stay / move on
+    const list = useWorkout.getState().session?.exercises ?? []
+    const after = afterSet(list, w.current)
+    if (!after) {
       speak('Letzter Satz geschafft. Stark!', settings.voice)
       return
     }
-    if (settings.autoRest) {
+    const moving = after.next !== w.current
+    const nx = catalog?.get(list[after.next]?.exerciseId ?? '')
+    if (after.rest && settings.autoRest) {
       const rest = cur.target.restSec || settings.restDefaultSec
       w.startRest(rest)
-      if (remaining === 0) {
-        const next = session!.exercises[w.current + 1]
-        const nx = next ? catalog?.get(next.exerciseId) : undefined
-        speak(`Pause. Als Nächstes ${nx?.title ?? ''}`, settings.voice)
-        w.setCurrent(w.current + 1)
-      } else speak(`Pause, ${rest} Sekunden`, settings.voice)
-    } else if (remaining === 0 && !lastExercise) w.setCurrent(w.current + 1)
+      speak(moving ? `Pause. Als Nächstes ${nx?.title ?? ''}` : `Pause, ${rest} Sekunden`, settings.voice)
+    } else if (moving && !after.rest) speak(`Weiter mit ${nx?.title ?? ''}`, settings.voice)
+    // without auto rest a plain exercise only moves on once all its sets are done
+    const inSuperset = groupOf(list, w.current).length > 1
+    if (moving && (inSuperset || settings.autoRest || list[w.current].sets.every((x) => x.done))) w.setCurrent(after.next)
+  }
+
+  const saveTemplate = async (name: string) => {
+    if (!session) return
+    const t = templateFrom(session, name)
+    const st = await getSettings()
+    await saveSettings({ templates: [...(st.templates ?? []), t] })
+    setSaveAs(null)
+    haptic('medium')
+    toast(`Vorlage „${t.name}“ gespeichert`)
   }
 
   const finishingRef = useRef(false)
@@ -319,8 +345,10 @@ export function WorkoutPlayer() {
               <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-3 pb-2.5">
                 {session.exercises.map((e, i) => {
                   const done = e.sets.length > 0 && e.sets.every((s) => s.done)
+                  const linked = !!e.group && session.exercises[i - 1]?.group === e.group
                   return (
                     <button key={i} onClick={() => w.setCurrent(i)} className={cx('press flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[13px] font-medium', i === w.current ? 'bg-[var(--ink)] text-[color:var(--bg)]' : done ? 'bg-[color-mix(in_srgb,var(--color-sage)_18%,transparent)] text-[color:var(--color-sage)]' : 'bg-[var(--fill)]')}>
+                      {linked && <Link2 size={13} className="-ml-1 opacity-70" aria-label="Supersatz mit der vorherigen" />}
                       {done && <Check size={14} strokeWidth={3} />}
                       <span className="max-w-[9rem] truncate">{catalog?.get(e.exerciseId)?.title}</span>
                     </button>
@@ -348,6 +376,12 @@ export function WorkoutPlayer() {
                     </button>
                     <div className="min-w-0 flex-1 py-1">
                       <div className="text-[13px] font-medium text-[color:var(--ink-2)]">Übung {w.current + 1} von {session!.exercises.length}</div>
+                      {groupOf(session!.exercises, w.current).length > 1 && (
+                        <div className="mt-0.5 inline-flex max-w-full items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-2 py-0.5 text-[12px] font-semibold text-[color:var(--accent)]">
+                          <Link2 size={12} className="shrink-0" />
+                          <span className="truncate">Supersatz mit {groupOf(session!.exercises, w.current).filter((j) => j !== w.current).map((j) => catalog?.get(session!.exercises[j].exerciseId)?.title).join(', ')}</span>
+                        </div>
+                      )}
                       <h2 className="title-round text-[24px] font-bold leading-tight">{ex.title}</h2>
                       <div className="num mt-1 text-[15px] font-medium text-[color:var(--accent)]">{targetLabel(cur.target, ex)}{cur.note ? `, ${cur.note.toLowerCase()}` : ''}</div>
                       {session?.deload && <div className="text-[13px] text-[color:var(--color-sky)]">Erholungswoche</div>}
@@ -358,6 +392,18 @@ export function WorkoutPlayer() {
                       Letztes Mal: {lastSets.map((s) => (s.seconds ? `${s.seconds}s` : s.weightKg ? `${s.reps}×${s.weightKg}` : s.reps)).join(', ')}
                     </p>
                   )}
+
+                  <label className="mx-4 mt-3 flex items-center gap-2 rounded-[12px] bg-[var(--fill)] px-3 focus-within:ring-2 focus-within:ring-[var(--accent)]">
+                    <PenLine size={16} className="shrink-0 text-[color:var(--ink-3)]" />
+                    <input
+                      value={cur.myNote ?? ''}
+                      onChange={(e) => w.setNote(w.current, e.target.value)}
+                      placeholder="Notiz, z. B. Sitz auf Stufe 4"
+                      enterKeyHint="done"
+                      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                      className="h-10 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-[color:var(--ink-3)]"
+                    />
+                  </label>
 
                   <div className="mx-4 mt-3 overflow-hidden rounded-[16px] bg-[var(--surface)] shadow-[var(--shadow-soft)]">
                     <div className="grid grid-cols-[2.2rem_1fr_1fr_3rem] items-center gap-2 px-3 pb-1 pt-2.5 text-[12px] font-medium text-[color:var(--ink-3)]">
@@ -477,9 +523,23 @@ export function WorkoutPlayer() {
         <Section>
           <Row icon={Plus} iconColor="var(--color-sage)" title="Übung hinzufügen" onClick={() => { setMenu(false); setPicker(true) }} />
           {cur && <Row icon={Trash2} iconColor="var(--color-sun)" title="Aktuelle Übung entfernen" onClick={() => { const snap = session; const at = w.current; w.removeExercise(w.current); setMenu(false); if (snap) undoable(`${ex?.title ?? 'Übung'} entfernt`, () => w.restore(snap, at)) }} />}
+          {cur && session && groupOf(session.exercises, w.current).length > 1 ? (
+            <Row icon={Unlink} iconColor="var(--color-plum)" title="Supersatz auflösen" onClick={() => { w.setExercises(unlink(session.exercises, w.current)); setMenu(false) }} />
+          ) : cur && session && w.current < session.exercises.length - 1 ? (
+            <Row icon={Link2} iconColor="var(--color-plum)" title="Supersatz mit nächster Übung" subtitle={catalog?.get(session.exercises[w.current + 1].exerciseId)?.title} onClick={() => { w.setExercises(linkNext(session.exercises, w.current)); setMenu(false); haptic('light') }} />
+          ) : null}
+          {session && session.exercises.length > 0 && <Row icon={BookmarkPlus} iconColor="var(--color-sky)" title="Als Vorlage speichern" onClick={() => { setMenu(false); setSaveAs(session.dayName) }} />}
           <Row icon={Check} iconColor="var(--accent)" title="Training beenden" onClick={() => { setMenu(false); setFinishing(true) }} />
           <Row icon={X} iconColor="var(--color-danger)" title="Training verwerfen" destructive onClick={() => { setMenu(false); setDiscard(true) }} />
         </Section>
+      </Sheet>
+
+      <Sheet open={saveAs !== null} onClose={() => setSaveAs(null)} title="Als Vorlage speichern">
+        <p className="mx-6 text-center text-[15px] text-[color:var(--ink-2)]">Übungen, Satzzahl, Supersätze und Notizen. Starten kannst du sie unter Training.</p>
+        <div className="mx-4 mt-4">
+          <input value={saveAs ?? ''} onChange={(e) => setSaveAs(e.target.value)} placeholder="Name, z. B. Mein Push-Tag" aria-label="Name der Vorlage" className="h-12 w-full rounded-[12px] bg-[var(--surface)] px-4 text-[17px] outline-none shadow-[var(--shadow-soft)] focus:ring-2 focus:ring-[var(--accent)]" />
+          <Button className="mt-3 w-full" icon={BookmarkPlus} onClick={() => saveTemplate(saveAs ?? '')}>Speichern</Button>
+        </div>
       </Sheet>
 
       <Sheet open={info} onClose={() => setInfo(false)} title={ex?.title}>

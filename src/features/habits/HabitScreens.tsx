@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { AnimatePresence, motion } from 'motion/react'
 import { Check, ChevronRight, Flame, Plus, Repeat, Sparkles, Trash2, Zap } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useSettings } from '@/app/hooks'
+import { useSetting, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
 import { db, saveSettings } from '@/db/db'
 import { useDayTotals, useTargets } from '@/features/nutrition/NutritionScreens'
@@ -45,7 +45,7 @@ async function toggleNow(h: Habit, date: string, habits: Habit[]) {
 // Habits that tick themselves
 // ---------------------------------------------------------------------------
 function useAutoState(date: string): Record<AutoKind, boolean> {
-  const s = useSettings()
+  const s = useSetting((x) => ({ waterGoalMl: x.waterGoalMl, postureDays: x.postureDays }))
   const targets = useTargets(date)
   const food = useDayTotals(date)
   const water = useLiveQuery(() => db.water.get(date), [date])
@@ -62,9 +62,9 @@ function useAutoState(date: string): Record<AutoKind, boolean> {
 
 /** Mounted once in the app: writes automatic ticks into the log, so streaks see them later. */
 export function HabitAutoSync() {
-  const s = useSettings()
+  const habits = useSetting((x) => x.habits)
   // only watch the data when there is something to tick
-  return s.habits?.some((h) => h.auto) ? <AutoSync habits={s.habits} /> : null
+  return habits?.some((h) => h.auto) ? <AutoSync habits={habits} /> : null
 }
 
 function AutoSync({ habits }: { habits: Habit[] }) {
