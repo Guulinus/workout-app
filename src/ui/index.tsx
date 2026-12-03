@@ -1,6 +1,6 @@
-import { AnimatePresence, motion, useDragControls } from 'motion/react'
+import { motion } from 'motion/react'
 import { ChevronLeft, ChevronRight, Minus, Plus, type LucideIcon } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useNav } from '@/app/nav'
 import { haptic } from '@/lib/haptics'
@@ -278,38 +278,122 @@ export function Portal({ children }: { children: ReactNode }) {
   return createPortal(children, document.body)
 }
 
+const SHEET_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
+const reduceMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** GPU animation of one property from its current value (so a drag or a half-done slide continues smoothly). */
+function glide(el: HTMLElement, prop: 'transform' | 'opacity', to: string, ms: number, done?: () => void) {
+  const from = getComputedStyle(el)[prop]
+  for (const an of el.getAnimations()) an.cancel()
+  el.style[prop] = to
+  if (reduceMotion || from === to) {
+    done?.()
+    return
+  }
+  const anim = el.animate([{ [prop]: from }, { [prop]: to }], { duration: ms, easing: SHEET_EASE })
+  if (done) anim.onfinish = done
+}
+
+/**
+ * Bottom sheet. Slides run on the GPU (Web Animations); the grabber follows the finger.
+ * Pull down far or fast enough to close.
+ */
 export function Sheet({ open, onClose, children, title }: { open: boolean; onClose: () => void; children: ReactNode; title?: string }) {
-  const controls = useDragControls()
+  // stays mounted while sliding out, with the content it had when it was open
+  const [shown, setShown] = useState(open)
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setShown(true)
+  }
+  const kids = useRef<ReactNode>(children)
+  if (open) kids.current = children
+  const panel = useRef<HTMLDivElement>(null)
+  const backdrop = useRef<HTMLDivElement>(null)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+
+  useLayoutEffect(() => {
+    const p = panel.current
+    const b = backdrop.current
+    if (!p || !b) return
+    if (open) {
+      if (!p.style.transform) {
+        // fresh mount: start below the screen
+        p.style.transform = 'translate3d(0,100%,0)'
+        b.style.opacity = '0'
+      }
+      glide(p, 'transform', 'translate3d(0,0,0)', 440)
+      glide(b, 'opacity', '1', 300)
+    } else if (shown) {
+      let gone = false
+      const finish = () => {
+        if (!gone) setShown(false)
+        gone = true
+      }
+      glide(p, 'transform', `translate3d(0,${p.offsetHeight + 20}px,0)`, 300, finish)
+      glide(b, 'opacity', '0', 300)
+      const t = setTimeout(finish, 450)
+      return () => clearTimeout(t)
+    }
+  }, [open, shown])
+
+  const onGrab = (ev: React.PointerEvent<HTMLDivElement>) => {
+    const p = panel.current
+    const b = backdrop.current
+    if (!p || !b || !open) return
+    for (const an of [...p.getAnimations(), ...b.getAnimations()]) an.finish()
+    const h = p.offsetHeight
+    const y0 = ev.clientY
+    let dy = 0
+    let v = 0
+    let ly = y0
+    let lt = performance.now()
+    const grip = ev.currentTarget
+    try {
+      grip.setPointerCapture(ev.pointerId)
+    } catch {
+      /* pointer already gone */
+    }
+    const move = (m: PointerEvent) => {
+      const raw = m.clientY - y0
+      // a little resistance upwards, free downwards
+      dy = raw < 0 ? raw / 4 : raw
+      const now = performance.now()
+      v = 0.7 * v + 0.3 * ((m.clientY - ly) / Math.max(1, now - lt))
+      ly = m.clientY
+      lt = now
+      p.style.transform = `translate3d(0,${dy}px,0)`
+      b.style.opacity = String(Math.max(0, 1 - Math.max(0, dy) / h))
+    }
+    const up = () => {
+      grip.removeEventListener('pointermove', move)
+      grip.removeEventListener('pointerup', up)
+      grip.removeEventListener('pointercancel', up)
+      if (dy > Math.min(140, h * 0.35) || (v > 0.5 && dy > 16)) closeRef.current()
+      else {
+        glide(p, 'transform', 'translate3d(0,0,0)', 300)
+        glide(b, 'opacity', '1', 300)
+      }
+    }
+    grip.addEventListener('pointermove', move)
+    grip.addEventListener('pointerup', up)
+    grip.addEventListener('pointercancel', up)
+  }
+
+  if (!shown) return null
   return (
     <Portal>
-    <AnimatePresence>
-      {open && (
-        <div className="fixed inset-0 z-50">
-          <motion.div className="absolute inset-0 bg-black/40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
-          <motion.div
-            role="dialog"
-            aria-label={title}
-            className="pb-safe absolute inset-x-0 bottom-0 flex max-h-[92vh] flex-col rounded-t-[22px] bg-[var(--bg)]"
-            initial={{ y: '100%' }}
-            animate={{ y: 0 }}
-            exit={{ y: '100%' }}
-            transition={{ type: 'spring', damping: 32, stiffness: 340 }}
-            drag="y"
-            dragListener={false}
-            dragControls={controls}
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0, bottom: 0.6 }}
-            onDragEnd={(_, i) => (i.offset.y > 120 || i.velocity.y > 600) && onClose()}
-          >
-            <div className="flex shrink-0 cursor-grab touch-none flex-col items-center pt-2" onPointerDown={(e) => controls.start(e)}>
-              <span className="h-[5px] w-9 rounded-full bg-[var(--ink-3)] opacity-50" />
-              {title && <div className="pb-1 pt-3 text-[17px] font-semibold">{title}</div>}
-            </div>
-            <div className="scroll-area flex-1 pb-4">{children}</div>
-          </motion.div>
+      <div className={cx('fixed inset-0 z-50', !open && 'pointer-events-none')}>
+        <div ref={backdrop} className="absolute inset-0 bg-black/40" onClick={onClose} />
+        <div ref={panel} role="dialog" aria-label={title} className="pb-safe absolute inset-x-0 bottom-0 flex max-h-[92vh] flex-col rounded-t-[22px] bg-[var(--bg)] shadow-[0_-8px_30px_rgba(0,0,0,0.18)]">
+          <div className="flex shrink-0 cursor-grab touch-none flex-col items-center pt-2" onPointerDown={onGrab}>
+            <span className="h-[5px] w-9 rounded-full bg-[var(--ink-3)] opacity-50" />
+            {title ? <div className="pb-1 pt-3 text-[17px] font-semibold">{title}</div> : <div className="h-3" />}
+          </div>
+          <div className="scroll-area flex-1 pb-4">{kids.current}</div>
         </div>
-      )}
-    </AnimatePresence>
+      </div>
     </Portal>
   )
 }
