@@ -16,7 +16,7 @@ import { WorkoutPlayer } from '@/features/workout/WorkoutPlayer'
 import { BadgesScreen, PhotosScreen, ProgressScreen, RecordsScreen } from '@/features/progress/ProgressScreen'
 import { TimerScreen } from '@/features/training/TimerScreen'
 import { SettingsScreen } from '@/features/profile/SettingsScreen'
-import { RanksScreen } from '@/features/progress/RankViews'
+import { RankSync, RanksScreen } from '@/features/progress/RankViews'
 import { AddFoodScreen, FoodScreen, NutritionGoalsScreen, NutritionScreen } from '@/features/nutrition/NutritionScreens'
 import { AppearanceScreen, DataScreen, DisplayInfoScreen, EditProfileScreen, EquipmentScreen, ProfileScreen, TrainingSettingsScreen } from '@/features/profile/ProfileScreens'
 import { useWorkout } from '@/features/workout/workoutStore'
@@ -378,6 +378,7 @@ export function App() {
       <WorkoutLayer />
       <Toasts />
       <HabitAutoSync />
+      <RankSync />
     </div>
   )
 }

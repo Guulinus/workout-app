@@ -1,4 +1,5 @@
 import type { AvatarConfig } from '@/features/avatar/config'
+import type { RankState } from '@/features/progress/ranks'
 // ---------- Profile ----------
 export type Sex = 'male' | 'female'
 export type Goal = 'muscle' | 'fatloss' | 'strength' | 'fitness' | 'endurance'
@@ -271,6 +272,8 @@ export interface Settings {
   /** days the posture routine was done */
   postureDays?: string[]
   templates?: WorkoutTemplate[]
+  /** last known ranks and their ups and downs */
+  rankState?: RankState
   /** the 'take the strength test' hint on Today was dismissed */
   hideTestHint?: boolean
   /** strength test results (last 10) */

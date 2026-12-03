@@ -141,41 +141,76 @@ export interface GroupRank {
   /** exercise that gave the best score */
   bestExercise?: string
   detail?: string
+  /** when the set behind this rank was lifted */
+  at?: number
+  /** from this moment the rank starts to fade if the group is not trained again */
+  fadesAt?: number
 }
+
+const DAY = 86_400_000
+/** a lift counts in full for six weeks … */
+export const GRACE_DAYS = 42
+/** … then loses one division (a third of a tier) every three weeks, at most one whole tier */
+const FADE_DAYS_PER_DIVISION = 21
+
+/** How much an old lift has faded, in score units. */
+export function fade(ageMs: number): number {
+  const over = ageMs / DAY - GRACE_DAYS
+  if (over <= 0) return 0
+  return Math.min(1, over / FADE_DAYS_PER_DIVISION / 3)
+}
+
+/** e1RM stops growing after 12 reps: 30 light reps are endurance, not strength. */
+const MAX_RM_REPS = 12
 
 /** Score of one set for its exercise (undefined if we have no standard). */
 export function setScore(ex: Exercise, reps: number, weightKg: number | undefined, profile: Pick<Profile, 'weightKg' | 'sex'>): number | undefined {
   const pattern = ex.pattern
   if (!pattern || reps <= 0) return undefined
   const sexF = profile.sex === 'female' ? 0.65 : 1
+  const bw = Math.max(30, profile.weightKg)
+  const mult = BW_MULT[ex.id]
+  const repStd = REPS_STD[pattern]
+  const bwScore = (r: number) => scoreFrom(r * mult, repStd!.map((v) => Math.max(1, v * (profile.sex === 'female' ? 0.6 : 1))))
   if (weightKg && weightKg > 0) {
+    // weighted pull-ups, dips, push-ups: the extra weight turns into extra bodyweight reps
+    if (mult !== undefined && repStd) {
+      const e1rm = oneRepMax(bw + weightKg, Math.min(reps, MAX_RM_REPS))
+      const repsAtBw = Math.max(reps, (e1rm / bw - 1) * 30)
+      return bwScore(repsAtBw)
+    }
     const std = WEIGHT_STD[pattern]
     if (!std) return undefined
-    const ratio = oneRepMax(weightKg, reps) / Math.max(30, profile.weightKg)
+    const ratio = oneRepMax(weightKg, Math.min(reps, MAX_RM_REPS)) / bw
     const scaled = std.map((v) => v * equipmentFactor(ex, pattern) * sexF)
     return scoreFrom(ratio, scaled)
   }
-  const mult = BW_MULT[ex.id]
-  const std = REPS_STD[pattern]
-  if (mult === undefined || !std) return undefined
-  const scaled = std.map((v) => Math.max(1, v * (profile.sex === 'female' ? 0.6 : 1)))
-  return scoreFrom(reps * mult, scaled)
+  if (mult === undefined || !repStd) return undefined
+  return bwScore(reps)
 }
 
-export function computeRanks(sessions: Session[], catalog: Map<string, Exercise>, profile: Pick<Profile, 'weightKg' | 'sex'>): { groups: GroupRank[]; overall: number } {
+/**
+ * Your current rank per muscle group and overall. Each group counts its best set, but lifts
+ * older than six weeks slowly fade: stop training a group and its rank goes down step by step,
+ * lift it again and it comes straight back.
+ */
+export function computeRanks(sessions: Session[], catalog: Map<string, Exercise>, profile: Pick<Profile, 'weightKg' | 'sex'>, now = Date.now()): { groups: GroupRank[]; overall: number } {
   const best = new Map<RankGroup, GroupRank>()
   for (const s of sessions) {
     if (!s.endedAt) continue
+    const at = s.endedAt
+    const minus = fade(now - at)
     for (const e of s.exercises) {
       const ex = catalog.get(e.exerciseId)
       const group = ex?.pattern ? PATTERN_GROUP[ex.pattern] : undefined
       if (!ex || !group) continue
       for (const set of e.sets) {
         if (!set.done) continue
-        const sc = setScore(ex, set.reps, set.weightKg, profile)
-        if (sc === undefined) continue
+        const raw = setScore(ex, set.reps, set.weightKg, profile)
+        if (raw === undefined) continue
+        const sc = Math.max(0, raw - minus)
         const cur = best.get(group)
-        if (!cur || sc > cur.score) best.set(group, { group, score: sc, bestExercise: ex.id, detail: set.weightKg ? `${set.reps} × ${set.weightKg} kg` : `${set.reps} Wdh.` })
+        if (!cur || sc > cur.score) best.set(group, { group, score: sc, bestExercise: ex.id, detail: set.weightKg ? `${set.reps} × ${set.weightKg} kg` : `${set.reps} Wdh.`, at, fadesAt: at + GRACE_DAYS * DAY })
       }
     }
   }
@@ -184,6 +219,47 @@ export function computeRanks(sessions: Session[], catalog: Map<string, Exercise>
   // overall: average over all six groups, so neglecting a muscle group costs rank
   const overall = trained.length ? groups.reduce((a, g) => a + g.score, 0) / groups.length : 0
   return { groups, overall }
+}
+
+// ---------- saved rank state: what you had, so ups and downs can be shown ----------
+
+export interface RankChange {
+  at: number
+  /** a muscle group or 'overall' */
+  what: RankGroup | 'overall'
+  from: number
+  to: number
+}
+
+export interface RankState {
+  overall: number
+  groups: Partial<Record<RankGroup, number>>
+  history: RankChange[]
+}
+
+/** Label of a step number (tier × 3 + division). */
+export function stepLabel(st: number): string {
+  const i = Math.floor(st / 3)
+  return tierOf(i === 0 ? 0 : i === TIERS.length - 1 ? i : i + (st % 3) / 3 + 0.001).label
+}
+
+/**
+ * Compares the current ranks with the saved ones. Returns the new state and what changed,
+ * or null when nothing changed. The first time nothing counts as a change.
+ */
+export function diffRanks(prev: RankState | undefined, cur: { groups: GroupRank[]; overall: number }, now = Date.now()): { state: RankState; changes: RankChange[] } | null {
+  const groups: Partial<Record<RankGroup, number>> = {}
+  for (const g of cur.groups) groups[g.group] = step(g.score)
+  const overall = step(cur.overall)
+  if (!prev) return { state: { overall, groups, history: [] }, changes: [] }
+  const changes: RankChange[] = []
+  if (overall !== prev.overall) changes.push({ at: now, what: 'overall', from: prev.overall, to: overall })
+  for (const g of Object.keys(groups) as RankGroup[]) {
+    const before = prev.groups[g] ?? 0
+    if (groups[g] !== before) changes.push({ at: now, what: g, from: before, to: groups[g]! })
+  }
+  if (!changes.length) return null
+  return { state: { overall, groups, history: [...changes, ...prev.history].slice(0, 60) }, changes }
 }
 
 /** Inverse of scoreFrom: the value needed for a score. */

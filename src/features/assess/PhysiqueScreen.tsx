@@ -75,6 +75,10 @@ function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose
   const [busy, setBusy] = useState(false)
   const cap = useRef<Capture>({ images: [] })
   const okSince = useRef(0)
+  /** after a failed photo the hint stays readable for a moment before the next try */
+  const pauseUntil = useRef(0)
+  /** failed tries for the current photo; from the second one on, small issues are accepted */
+  const tries = useRef(0)
   const stepRef = useRef(0)
   stepRef.current = step
 
@@ -110,7 +114,7 @@ function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose
     const loop = async () => {
       if (stop) return
       const v = videoRef.current
-      if (v && v.readyState >= 2 && v.currentTime !== lastT && count === null && !busy) {
+      if (v && v.readyState >= 2 && v.currentTime !== lastT && count === null && !busy && performance.now() > pauseUntil.current) {
         lastT = v.currentTime
         try {
           const pl = await getPose()
@@ -185,20 +189,31 @@ function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose
       if (pose === 'side') cap.current.side = measureSide(m, lm)
       else {
         const f = measureFront(m, lm)
-        if (f.warnings.length) {
-          setHint(f.warnings[0])
-          speak(f.warnings[0], settings.voice)
-          setBusy(false)
+        // one retry with a readable reason; after that the photo is kept and the note shows up in the result
+        if (f.warnings.length && tries.current < 1) {
+          retry(f.warnings[0])
           return
         }
         cap.current[pose] = f
       }
       cap.current.images.push(toDataUrl(c, 640))
+      tries.current = 0
       haptic('medium')
       next()
     } catch {
-      setHint('Das hat nicht geklappt. Bleib ganz im Bild, gleich nochmal.')
+      retry('Das hat nicht geklappt. Bleib ganz im Bild, gleich nochmal.')
+      return
     }
+    setBusy(false)
+  }
+
+  const retry = (why: string) => {
+    tries.current++
+    okSince.current = 0
+    pauseUntil.current = performance.now() + 3500
+    setHint(why)
+    speak(why, settings.voice)
+    haptic('medium')
     setBusy(false)
   }
 

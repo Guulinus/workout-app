@@ -1,13 +1,14 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronRight } from 'lucide-react'
-import { useMemo } from 'react'
-import { useCatalog, useProfile } from '@/app/hooks'
+import { useEffect, useMemo, useRef } from 'react'
+import { useCatalog, useProfile, useSetting } from '@/app/hooks'
 import { useNav } from '@/app/nav'
-import { db } from '@/db/db'
+import { db, getSettings, saveSettings } from '@/db/db'
 import { haptic } from '@/lib/haptics'
 import { Screen, Section, cx } from '@/ui'
-import { TrendingUp } from 'lucide-react'
-import { GROUP_DE, TIERS, computeRanks, stepHint, tierOf, type GroupRank } from './ranks'
+import { toast } from '@/ui/feedback'
+import { ArrowDownRight, ArrowUpRight, Hourglass, TrendingUp } from 'lucide-react'
+import { GRACE_DAYS, GROUP_DE, TIERS, computeRanks, diffRanks, stepHint, stepLabel, tierOf, type GroupRank } from './ranks'
 import { Emblem } from './Celebration'
 import { levelFromXp, totalXp } from './xp'
 
@@ -16,6 +17,32 @@ export function useRanks() {
   const profile = useProfile()
   const sessions = useLiveQuery(() => db.sessions.toArray(), [])
   return useMemo(() => (catalog && profile && sessions ? computeRanks(sessions, catalog, profile) : null), [catalog, profile, sessions])
+}
+
+/**
+ * Keeps the saved rank state in step with your training. Ups after a workout are celebrated
+ * there; drops (a group you have not trained for weeks) get a short note here.
+ */
+export function RankSync() {
+  const ranks = useRanks()
+  const busy = useRef(false)
+  useEffect(() => {
+    if (!ranks || busy.current) return
+    busy.current = true
+    void (async () => {
+      try {
+        const st = await getSettings()
+        const d = diffRanks(st.rankState, ranks)
+        if (!d) return
+        await saveSettings({ rankState: d.state })
+        const down = d.changes.find((c) => c.what !== 'overall' && c.to < c.from)
+        if (down && down.what !== 'overall') toast(`${GROUP_DE[down.what]} ist auf ${stepLabel(down.to)} gesunken. Trainiere sie wieder, um aufzusteigen.`)
+      } finally {
+        busy.current = false
+      }
+    })()
+  }, [ranks])
+  return null
 }
 
 /** Kept for compatibility: the emblem is the medal now. */
@@ -97,6 +124,31 @@ export function useHints() {
   }, [ranks, catalog, profile])
 }
 
+/** Your last rank ups and downs, newest first. */
+function RankHistory() {
+  const history = useSetting((s) => s.rankState?.history)
+  if (!history?.length) return null
+  return (
+    <Section title="Verlauf">
+      {history.slice(0, 12).map((c, i) => {
+        const up = c.to > c.from
+        return (
+          <div key={`${c.at}-${c.what}-${i}`} className="flex items-center gap-3 border-b border-[color:var(--line)] px-4 py-2.5 last:border-b-0">
+            <span className={cx('grid h-8 w-8 shrink-0 place-items-center rounded-full', up ? 'bg-[color-mix(in_srgb,var(--color-sage)_18%,transparent)] text-[color:var(--color-sage)]' : 'bg-[color-mix(in_srgb,var(--color-danger)_15%,transparent)] text-[color:var(--color-danger)]')}>
+              {up ? <ArrowUpRight size={17} /> : <ArrowDownRight size={17} />}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[15px] font-semibold">{c.what === 'overall' ? 'Gesamtrang' : GROUP_DE[c.what]}</div>
+              <div className="text-[13px] text-[color:var(--ink-2)]">{stepLabel(c.from)} → <span style={{ color: tierOf(Math.floor(c.to / 3)).color }}>{stepLabel(c.to)}</span></div>
+            </div>
+            <span className="text-[12px] text-[color:var(--ink-3)]">{new Date(c.at).toLocaleDateString('de-CH', { day: 'numeric', month: 'short' })}</span>
+          </div>
+        )
+      })}
+    </Section>
+  )
+}
+
 export function RanksScreen() {
   const ranks = useRanks()
   const catalog = useCatalog()
@@ -118,7 +170,7 @@ export function RanksScreen() {
           </p>
         </section>
       )}
-      <Section title="Muskelgruppen" footer="Berechnet aus deinem besten Satz relativ zum Körpergewicht. Bei Körpergewichtsübungen zählen Wiederholungen und die Schwierigkeit der Variante. Die Ziele gelten für einen einzelnen Satz.">
+      <Section title="Muskelgruppen" footer={`Berechnet aus deinem besten Satz relativ zum Körpergewicht (geschätztes Maximum; bei Gewichten zählen höchstens 12 Wiederholungen, mehr ist Ausdauer). Bei Körpergewichtsübungen zählen Wiederholungen, Variante und Zusatzgewicht. Ein Bestwert zählt ${GRACE_DAYS / 7} Wochen voll, danach sinkt der Rang alle drei Wochen um eine Unterstufe, bis du die Gruppe wieder trainierst.`}>
         {ranks.groups.map((g) => {
           const gt = tierOf(g.score)
           return (
@@ -135,6 +187,12 @@ export function RanksScreen() {
                 <div className="mt-1 truncate text-[12px] text-[color:var(--ink-3)]">
                   {g.bestExercise ? `Bestwert ${catalog?.get(g.bestExercise)?.title ?? ''}: ${g.detail}` : 'Noch nicht trainiert'}
                 </div>
+                {g.fadesAt && g.score > 0 && g.fadesAt - Date.now() < 14 * 86_400_000 && (
+                  <div className="mt-0.5 flex items-center gap-1 text-[12px] font-medium text-[color:var(--color-warn,#d97706)]">
+                    <Hourglass size={12} />
+                    {g.fadesAt <= Date.now() ? 'Sinkt gerade: trainiere diese Gruppe wieder' : `Sinkt ab ${new Date(g.fadesAt).toLocaleDateString('de-CH', { day: 'numeric', month: 'short' })}, wenn du sie nicht trainierst`}
+                  </div>
+                )}
                 {hints?.byGroup.get(g.group) && (
                   <div className="mt-0.5 text-[13px] font-medium text-[color:var(--ink-2)]">
                     Für {hints.byGroup.get(g.group)!.next}: {hints.byGroup.get(g.group)!.text}{g.bestExercise ? '' : ` ${catalog?.get(hints.byGroup.get(g.group)!.exerciseId)?.title ?? ''}`}
@@ -145,6 +203,7 @@ export function RanksScreen() {
           )
         })}
       </Section>
+      <RankHistory />
       <Section title="Stufen" footer="Jede Stufe hat drei Unterstufen (I bis III). Ab Gold gibt es Lorbeeren, ab Platin einen Edelstein, Elite trägt die Krone.">
         <div className="grid grid-cols-4 gap-y-4 px-2 py-4">
           {TIERS.map((x, i) => (

@@ -39,7 +39,7 @@ describe('rank math', () => {
       id: 's', dayName: 'A', startedAt: 1, endedAt: 2,
       exercises: [{ exerciseId: 'Pushups', target: { exerciseId: 'Pushups', sets: 3, repMin: 8, repMax: 12, restSec: 60 }, sets: [{ reps: 30, done: true }, { reps: 10, done: true }] }],
     }
-    const r = computeRanks([session], catalog, me)
+    const r = computeRanks([session], catalog, me, 2)
     expect(tierOf(r.groups.find((g) => g.group === 'chest')!.score).name).toBe('Gold') // 30 push-ups = Gold threshold
     expect(r.overall).toBeCloseTo(r.groups.find((g) => g.group === 'chest')!.score / 6, 5)
   })
@@ -72,5 +72,53 @@ describe('how to rank up', () => {
   })
   it('suggests a starter exercise for untrained groups', () => {
     expect(stepHint({ group: 'back', score: 0 }, catalog, me)!.exerciseId).toBe('Inverted_Row')
+  })
+})
+
+import { diffRanks, fade } from './ranks'
+const DAY = 86_400_000
+const pushSession = (reps: number, endedAt: number): Session => ({
+  id: `p${reps}-${endedAt}`, dayName: 'A', startedAt: endedAt - 1, endedAt,
+  exercises: [{ exerciseId: 'Pushups', target: { exerciseId: 'Pushups', sets: 1, repMin: 8, repMax: 12, restSec: 60 }, sets: [{ reps, done: true }] }],
+})
+describe('ranks follow your effort', () => {
+  it('does not count sets you did not finish', () => {
+    const s = pushSession(40, 10)
+    s.exercises[0].sets[0].done = false
+    expect(computeRanks([s], catalog, me, 10).groups.find((g) => g.group === 'chest')!.score).toBe(0)
+  })
+  it('light sets with many reps do not count as heavy ones', () => {
+    const ex = catalog.get('Barbell_Squat')!
+    expect(setScore(ex, 40, 40, me)!).toBeCloseTo(setScore(ex, 12, 40, me)!, 5)
+    expect(setScore(ex, 40, 40, me)!).toBeLessThan(setScore(ex, 5, 100, me)!)
+  })
+  it('extra weight on a pull-up ranks higher than the same reps without', () => {
+    const ex = catalog.get('Pullups')!
+    expect(setScore(ex, 5, 20, me)!).toBeGreaterThan(setScore(ex, 5, undefined, me)!)
+  })
+  it('lifts fade after six weeks, at most one tier', () => {
+    expect(fade(41 * DAY)).toBe(0)
+    expect(fade((42 + 21) * DAY)).toBeCloseTo(1 / 3, 5)
+    expect(fade(400 * DAY)).toBe(1)
+  })
+  it('an old best is beaten by what you lift now', () => {
+    const now = 300 * DAY
+    const old = pushSession(35, now - 200 * DAY)
+    const recent = pushSession(30, now - DAY)
+    const chest = computeRanks([old, recent], catalog, me, now).groups.find((g) => g.group === 'chest')!
+    expect(chest.detail).toBe('30 Wdh.')
+  })
+  it('saves ranks and records ups and downs', () => {
+    const now = 300 * DAY
+    const first = diffRanks(undefined, computeRanks([pushSession(30, now)], catalog, me, now), now)!
+    expect(first.changes).toHaveLength(0)
+    expect(diffRanks(first.state, computeRanks([pushSession(30, now)], catalog, me, now), now)).toBeNull()
+    const later = now + 120 * DAY
+    const down = diffRanks(first.state, computeRanks([pushSession(30, now)], catalog, me, later), later)!
+    const chest = down.changes.find((c) => c.what === 'chest')!
+    expect(chest.to).toBeLessThan(chest.from)
+    expect(down.state.history[0]).toMatchObject({ what: expect.any(String) })
+    const back = diffRanks(down.state, computeRanks([pushSession(30, now), pushSession(30, later)], catalog, me, later), later)!
+    expect(back.changes.find((c) => c.what === 'chest')!.to).toBe(chest.from)
   })
 })
