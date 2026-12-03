@@ -208,7 +208,7 @@ export function Segmented<T extends string | number>({ value, options, onChange 
           onClick={() => { if (o.value !== value) haptic(); onChange(o.value) }}
           className={cx(
             'relative h-8 flex-1 rounded-[7px] text-[14px] font-medium transition-colors',
-            value === o.value ? 'bg-[var(--surface)] shadow-sm dark:bg-[#636366]' : 'text-[color:var(--ink)]',
+            value === o.value ? 'bg-[var(--surface-base)] shadow-sm dark:bg-[color-mix(in_srgb,var(--ink)_26%,var(--surface-base))]' : 'text-[color:var(--ink)]',
           )}
         >
           {o.label}

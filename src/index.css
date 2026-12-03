@@ -27,7 +27,10 @@
   --safe-bottom: var(--safe-bottom-raw);
   --accent: #ff6a3d;
   --bg: #f2f3f5;
-  --surface: #ffffff;
+  --surface-base: #ffffff;
+  --surface: var(--surface-base);
+  --glow: transparent;
+  --glow2: transparent;
   --surface-2: #f7f7f9;
   --ink: #15161a;
   --ink-2: #5d6170;
@@ -48,7 +51,7 @@
 
 .dark {
   --bg: #000000;
-  --surface: #131315;
+  --surface-base: #131315;
   --surface-2: #232326;
   --ink: #f5f5f7;
   --ink-2: #a1a1aa;
@@ -65,6 +68,260 @@
   --shadow-soft: 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   color-scheme: dark;
 }
+
+
+/* ---------- colour worlds (Darstellung > Stil) ---------- */
+[data-palette='ocean'] {
+  --bg: #e7f0f7;
+  --surface-base: #ffffff;
+  --surface-2: #f1f7fb;
+  --ink: #0d1b2a;
+  --ink-2: #4a5d70;
+  --ink-3: #8a9bab;
+  --fill: rgba(70,110,150,0.13);
+  --line: color-mix(in srgb, #0d1b2a 8%, transparent);
+  --bar: color-mix(in srgb, #ffffff 74%, transparent);
+  --nav-bar: color-mix(in srgb, #e7f0f7 84%, transparent);
+  --glow: rgba(56,160,220,0.30);
+  --glow2: rgba(90,210,230,0.18);
+}
+.dark[data-palette='ocean'] {
+  --bg: #03111b;
+  --surface-base: #0a2030;
+  --surface-2: #112d44;
+  --ink: #eaf4fb;
+  --ink-2: #9db6c8;
+  --ink-3: #5f7a8e;
+  --fill: rgba(110,170,210,0.17);
+  --line: color-mix(in srgb, #eaf4fb 9%, transparent);
+  --bar: color-mix(in srgb, #0a2030 68%, transparent);
+  --nav-bar: color-mix(in srgb, #03111b 84%, transparent);
+  --glow: rgba(30,140,220,0.38);
+  --glow2: rgba(40,200,210,0.16);
+}
+[data-palette='forest'] {
+  --bg: #eaf2eb;
+  --surface-base: #ffffff;
+  --surface-2: #f2f7f2;
+  --ink: #10201a;
+  --ink-2: #4d6357;
+  --ink-3: #8ea195;
+  --fill: rgba(80,130,100,0.13);
+  --line: color-mix(in srgb, #10201a 8%, transparent);
+  --bar: color-mix(in srgb, #ffffff 74%, transparent);
+  --nav-bar: color-mix(in srgb, #eaf2eb 84%, transparent);
+  --glow: rgba(80,180,120,0.26);
+  --glow2: rgba(190,210,90,0.16);
+}
+.dark[data-palette='forest'] {
+  --bg: #05110b;
+  --surface-base: #0d2017;
+  --surface-2: #152f22;
+  --ink: #e9f5ee;
+  --ink-2: #9fbfac;
+  --ink-3: #5f7d6b;
+  --fill: rgba(110,190,140,0.16);
+  --line: color-mix(in srgb, #e9f5ee 9%, transparent);
+  --bar: color-mix(in srgb, #0d2017 68%, transparent);
+  --nav-bar: color-mix(in srgb, #05110b 84%, transparent);
+  --glow: rgba(50,170,100,0.32);
+  --glow2: rgba(150,200,60,0.12);
+}
+[data-palette='sunset'] {
+  --bg: #fbede4;
+  --surface-base: #fffaf7;
+  --surface-2: #fdf3ee;
+  --ink: #2a1610;
+  --ink-2: #7a5a4e;
+  --ink-3: #b39a90;
+  --fill: rgba(170,110,90,0.13);
+  --line: color-mix(in srgb, #2a1610 8%, transparent);
+  --bar: color-mix(in srgb, #fffaf7 74%, transparent);
+  --nav-bar: color-mix(in srgb, #fbede4 84%, transparent);
+  --glow: rgba(255,140,80,0.34);
+  --glow2: rgba(255,90,140,0.20);
+}
+.dark[data-palette='sunset'] {
+  --bg: #150908;
+  --surface-base: #25120e;
+  --surface-2: #341b15;
+  --ink: #fff1ea;
+  --ink-2: #d1ada0;
+  --ink-3: #8d6a5f;
+  --fill: rgba(220,140,110,0.17);
+  --line: color-mix(in srgb, #fff1ea 9%, transparent);
+  --bar: color-mix(in srgb, #25120e 68%, transparent);
+  --nav-bar: color-mix(in srgb, #150908 84%, transparent);
+  --glow: rgba(255,100,60,0.36);
+  --glow2: rgba(220,60,120,0.20);
+}
+[data-palette='lavender'] {
+  --bg: #efebfa;
+  --surface-base: #ffffff;
+  --surface-2: #f6f3fd;
+  --ink: #1b1530;
+  --ink-2: #5f5878;
+  --ink-3: #a19bb8;
+  --fill: rgba(120,100,180,0.13);
+  --line: color-mix(in srgb, #1b1530 8%, transparent);
+  --bar: color-mix(in srgb, #ffffff 74%, transparent);
+  --nav-bar: color-mix(in srgb, #efebfa 84%, transparent);
+  --glow: rgba(150,110,240,0.30);
+  --glow2: rgba(240,130,200,0.16);
+}
+.dark[data-palette='lavender'] {
+  --bg: #0c0918;
+  --surface-base: #191430;
+  --surface-2: #231d40;
+  --ink: #f2eeff;
+  --ink-2: #b2a9d6;
+  --ink-3: #6f678f;
+  --fill: rgba(160,140,230,0.17);
+  --line: color-mix(in srgb, #f2eeff 9%, transparent);
+  --bar: color-mix(in srgb, #191430 68%, transparent);
+  --nav-bar: color-mix(in srgb, #0c0918 84%, transparent);
+  --glow: rgba(130,90,255,0.38);
+  --glow2: rgba(220,90,200,0.16);
+}
+[data-palette='candy'] {
+  --bg: #fcebf2;
+  --surface-base: #ffffff;
+  --surface-2: #fdf3f7;
+  --ink: #2a0f1c;
+  --ink-2: #7d5568;
+  --ink-3: #b996a7;
+  --fill: rgba(190,100,140,0.13);
+  --line: color-mix(in srgb, #2a0f1c 8%, transparent);
+  --bar: color-mix(in srgb, #ffffff 74%, transparent);
+  --nav-bar: color-mix(in srgb, #fcebf2 84%, transparent);
+  --glow: rgba(255,100,160,0.28);
+  --glow2: rgba(255,170,90,0.18);
+}
+.dark[data-palette='candy'] {
+  --bg: #17060e;
+  --surface-base: #290e1b;
+  --surface-2: #391527;
+  --ink: #ffeef5;
+  --ink-2: #d5a6bc;
+  --ink-3: #8f6477;
+  --fill: rgba(240,130,180,0.17);
+  --line: color-mix(in srgb, #ffeef5 9%, transparent);
+  --bar: color-mix(in srgb, #290e1b 68%, transparent);
+  --nav-bar: color-mix(in srgb, #17060e 84%, transparent);
+  --glow: rgba(255,70,140,0.34);
+  --glow2: rgba(255,140,60,0.14);
+}
+[data-palette='sand'] {
+  --bg: #f3eee5;
+  --surface-base: #fffdf9;
+  --surface-2: #f8f4ee;
+  --ink: #221d16;
+  --ink-2: #6e665a;
+  --ink-3: #a8a093;
+  --fill: rgba(140,120,90,0.13);
+  --line: color-mix(in srgb, #221d16 8%, transparent);
+  --bar: color-mix(in srgb, #fffdf9 74%, transparent);
+  --nav-bar: color-mix(in srgb, #f3eee5 84%, transparent);
+  --glow: rgba(235,180,95,0.28);
+  --glow2: rgba(200,150,110,0.14);
+}
+.dark[data-palette='sand'] {
+  --bg: #110f0b;
+  --surface-base: #1e1a14;
+  --surface-2: #2a251d;
+  --ink: #f6f0e6;
+  --ink-2: #bdb3a3;
+  --ink-3: #7a7163;
+  --fill: rgba(200,180,150,0.15);
+  --line: color-mix(in srgb, #f6f0e6 9%, transparent);
+  --bar: color-mix(in srgb, #1e1a14 68%, transparent);
+  --nav-bar: color-mix(in srgb, #110f0b 84%, transparent);
+  --glow: rgba(220,160,70,0.26);
+  --glow2: rgba(180,120,80,0.14);
+}
+[data-palette='aurora'] {
+  --bg: #ecf1fa;
+  --surface-base: #ffffff;
+  --surface-2: #f4f7fd;
+  --ink: #121a2c;
+  --ink-2: #55607a;
+  --ink-3: #98a2b8;
+  --fill: rgba(100,120,170,0.13);
+  --line: color-mix(in srgb, #121a2c 8%, transparent);
+  --bar: color-mix(in srgb, #ffffff 74%, transparent);
+  --nav-bar: color-mix(in srgb, #ecf1fa 84%, transparent);
+  --glow: rgba(60,200,170,0.26);
+  --glow2: rgba(140,100,255,0.22);
+}
+.dark[data-palette='aurora'] {
+  --bg: #040915;
+  --surface-base: #0c1526;
+  --surface-2: #142139;
+  --ink: #eef3ff;
+  --ink-2: #a3b1cc;
+  --ink-3: #63708a;
+  --fill: rgba(130,150,210,0.17);
+  --line: color-mix(in srgb, #eef3ff 9%, transparent);
+  --bar: color-mix(in srgb, #0c1526 68%, transparent);
+  --nav-bar: color-mix(in srgb, #040915 84%, transparent);
+  --glow: rgba(40,210,170,0.30);
+  --glow2: rgba(130,80,255,0.32);
+}
+
+/* page background: the colour world's soft light from the top */
+.page-bg {
+  background:
+    radial-gradient(120% 52% at 12% -6%, var(--glow), transparent 62%),
+    radial-gradient(100% 46% at 100% -4%, var(--glow2), transparent 60%),
+    var(--bg);
+}
+
+/* ---------- layout choices ---------- */
+/* cards: glass lets the colour shine through, outline draws only an edge */
+[data-cards='glass'] {
+  --surface: color-mix(in srgb, var(--surface-base) 62%, transparent);
+  --shadow-soft: 0 0 0 0.5px var(--line), 0 10px 30px -16px rgba(0, 0, 0, 0.25);
+}
+.dark[data-cards='glass'] {
+  --surface: color-mix(in srgb, var(--surface-base) 55%, transparent);
+  --shadow-soft: 0 0 0 0.5px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+[data-cards='outline'] {
+  --surface: color-mix(in srgb, var(--surface-base) 18%, transparent);
+  --shadow-soft: 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent);
+}
+
+/* corners */
+[data-corners='soft'] .rounded-\[10px\] { border-radius: 14px; }
+[data-corners='soft'] .rounded-\[11px\] { border-radius: 15px; }
+[data-corners='soft'] .rounded-\[12px\] { border-radius: 17px; }
+[data-corners='soft'] .rounded-\[14px\] { border-radius: 22px; }
+[data-corners='soft'] .rounded-\[16px\] { border-radius: 24px; }
+[data-corners='soft'] .rounded-\[18px\] { border-radius: 26px; }
+[data-corners='soft'] .rounded-\[20px\] { border-radius: 28px; }
+[data-corners='soft'] .rounded-\[22px\] { border-radius: 30px; }
+[data-corners='sharp'] .rounded-\[10px\],
+[data-corners='sharp'] .rounded-\[11px\],
+[data-corners='sharp'] .rounded-\[12px\] { border-radius: 6px; }
+[data-corners='sharp'] .rounded-\[14px\],
+[data-corners='sharp'] .rounded-\[16px\],
+[data-corners='sharp'] .rounded-\[18px\] { border-radius: 8px; }
+[data-corners='sharp'] .rounded-\[20px\],
+[data-corners='sharp'] .rounded-\[22px\] { border-radius: 10px; }
+
+/* a moving layer with backdrop blur is expensive on iOS: drop the blur while it slides */
+[data-moving] .backdrop-blur-xl,
+[data-moving] .tabbar-classic {
+  padding-top: 4px;
+  padding-bottom: max(calc(var(--safe-bottom) - 10px + var(--adj-bottom)), 4px);
+  box-shadow: none !important;
+}
+
+.glass {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
 
 @layer base {
 html,

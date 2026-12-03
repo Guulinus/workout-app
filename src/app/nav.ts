@@ -13,6 +13,7 @@ export type Route =
   | { name: 'session'; id: string }
   | { name: 'planSettings' }
   | { name: 'editProfile' }
+  | { name: 'avatar' }
   | { name: 'equipment' }
   | { name: 'appearance' }
   | { name: 'trainingSettings' }

@@ -1,7 +1,7 @@
 import { buildSkillSession, skillById } from '@/features/skills/skillLogic'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowLeftRight, BookmarkPlus, Camera, Check, ChevronLeft, ChevronRight, Info, Link2, MoreHorizontal, Pause, PenLine, Play, Plus, ShieldCheck, SkipForward, Trash2, Unlink, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useActivePlan, useCatalog, useNow, useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
 import type { Exercise, Feedback, SetLog } from '@/lib/types'
@@ -152,9 +152,55 @@ function HoldTimer({ seconds, onDone, onCancel }: { seconds: number; onDone: () 
   )
 }
 
-export function WorkoutPlayer() {
-  const req = useNav((s) => s.workout)
+// The player slides up and down as a Web Animation, so the compositor runs it at full frame
+// rate while React builds the workout underneath.
+const SHEET_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
+const reduceMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+function slideY(el: HTMLElement, toPct: number, ms: number, easing: string, done?: () => void) {
+  const h = el.offsetHeight || window.innerHeight
+  const cur = getComputedStyle(el).transform
+  const fromPx = cur && cur !== 'none' ? new DOMMatrixReadOnly(cur).m42 : toPct ? 0 : h
+  const toPx = (toPct / 100) * h
+  for (const a of el.getAnimations()) a.cancel()
+  el.style.transform = `translate3d(0,${toPct}%,0)`
+  if (reduceMotion) {
+    done?.()
+    return
+  }
+  // no blur while moving: a moving backdrop blur is the most expensive thing for iOS to draw
+  el.dataset.moving = ''
+  const anim = el.animate([{ transform: `translate3d(0,${fromPx}px,0)` }, { transform: `translate3d(0,${toPx}px,0)` }], { duration: ms, easing })
+  anim.onfinish = () => {
+    delete el.dataset.moving
+    done?.()
+  }
+}
+
+type WorkoutReq = NonNullable<ReturnType<typeof useNav.getState>['workout']>
+
+export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closing: boolean; onGone: () => void }) {
   const close = useNav((s) => s.closeWorkout)
+  const rootRef = useRef<HTMLDivElement>(null)
+  // work that has to wait until the player is out of sight (e.g. clearing a discarded workout)
+  const afterClose = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    if (closing) {
+      let gone = false
+      const finish = () => {
+        if (gone) return
+        gone = true
+        afterClose.current?.()
+        onGone()
+      }
+      slideY(el, 100, 340, 'cubic-bezier(0.4, 0, 0.9, 0.6)', finish)
+      const t = setTimeout(finish, 500)
+      return () => clearTimeout(t)
+    }
+    slideY(el, 0, 480, SHEET_EASE)
+  }, [closing, onGone])
   const plan = useActivePlan()
   const profile = useProfile()
   const catalog = useCatalog()
@@ -239,8 +285,6 @@ export function WorkoutPlayer() {
     const sets = session?.exercises.flatMap((e) => e.sets.filter((s) => s.done)) ?? []
     return { sets: sets.length, volume: Math.round(sets.reduce((a, s) => a + s.reps * (s.weightKg ?? 0), 0)) }
   }, [session])
-
-  if (!req) return null
 
   const completeSet = (si: number) => {
     if (!cur || !ex) return
@@ -327,9 +371,9 @@ export function WorkoutPlayer() {
   const lastSets = cur ? last[cur.exerciseId] : undefined
 
   return (
-    <motion.div className="fixed inset-0 z-40 flex flex-col bg-[var(--bg)]" initial={{ transform: 'translateY(100%)' }} animate={{ transform: 'translateY(0%)' }} transition={{ type: 'spring', damping: 32, stiffness: 300 }} onPointerDown={unlockAudio}>
+    <div ref={rootRef} className={cx('page-bg fixed inset-0 z-40 flex flex-col shadow-[0_-10px_40px_rgba(0,0,0,0.25)]', closing && 'pointer-events-none')} style={{ transform: 'translate3d(0,100%,0)' }} onPointerDown={unlockAudio}>
       {summary ? (
-        <WorkoutSummary data={summary} onDone={() => { setSummary(null); close() }} />
+        <WorkoutSummary data={summary} onDone={close} />
       ) : (
         <>
           <header className="pt-safe border-b border-[color:var(--line)] bg-[var(--nav-bar)] backdrop-blur-xl">
@@ -587,7 +631,16 @@ export function WorkoutPlayer() {
       <Sheet open={discard} onClose={() => setDiscard(false)} title="Training verwerfen?">
         <p className="mx-6 text-center text-[15px] text-[color:var(--ink-2)]">Alle Sätze dieses Trainings werden gelöscht. Dein Plan bleibt unverändert.</p>
         <div className="mx-4 mt-5 space-y-2">
-          <Button variant="danger" className="w-full" onClick={() => { if (session) void db.proofs.where('sessionId').equals(session.id).delete(); w.discard(); setDiscard(false); close() }}>Verwerfen</Button>
+          <Button variant="danger" className="w-full" onClick={() => {
+            // slide away with the workout still on screen, clear it once it is out of sight
+            const id = session?.id
+            afterClose.current = () => {
+              if (id) void db.proofs.where('sessionId').equals(id).delete()
+              useWorkout.getState().discard()
+            }
+            setDiscard(false)
+            close()
+          }}>Verwerfen</Button>
           <Button variant="plain" className="w-full" onClick={() => setDiscard(false)}>Weitertrainieren</Button>
         </div>
       </Sheet>
@@ -605,6 +658,6 @@ export function WorkoutPlayer() {
           />
         </div>
       )}
-    </motion.div>
+    </div>
   )
 }

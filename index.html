@@ -19,8 +19,12 @@
         var t = localStorage.getItem('forge-theme') || 'auto'
         var d = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
         if (d) document.documentElement.classList.add('dark')
+        var p = localStorage.getItem('forge-palette')
+        if (p && p !== 'classic') document.documentElement.setAttribute('data-palette', p)
+        var bg = localStorage.getItem('forge-bg-' + (d ? 'dark' : 'light')) || (d ? '#000000' : '#f2f3f5')
+        document.documentElement.style.background = bg
         document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
-          m.setAttribute('content', d ? '#000000' : '#f2f3f5')
+          m.setAttribute('content', bg)
           m.removeAttribute('media')
         })
       } catch (e) {}

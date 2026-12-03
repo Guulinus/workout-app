@@ -18,6 +18,8 @@ import { isDeloadWeek } from '@/features/plan/generator'
 import { readinessScore } from '@/features/plan/progression'
 import { useWorkout } from '@/features/workout/workoutStore'
 import { Button, Rings, Screen, Section, cx } from '@/ui'
+import { Avatar } from '@/features/avatar/Avatar'
+import { avatarOf } from '@/features/avatar/config'
 import { useDayTotals, useTargets } from '@/features/nutrition/NutritionScreens'
 
 export function startOfWeek(d = new Date()): Date {
@@ -216,7 +218,7 @@ export function TodayScreen() {
     void saveSettings({ todayCards: list, cardsVersion: 3 })
   }, [settings.todayCards, settings.cardsVersion])
   return (
-    <Screen title={profile?.name ? `${greeting}, ${profile.name}` : greeting} right={<span className="flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--color-ember)_16%,transparent)] px-2.5 py-1 text-[15px] font-bold text-[color:var(--color-ember)]" aria-label={`Serie: ${streak} Wochen`}><Flame size={17} className={streak > 0 ? "fill-current" : ""} /><span className="num">{streak}</span></span>}>
+    <Screen title={profile?.name ? `${greeting}, ${profile.name}` : greeting} right={<span className="flex items-center gap-2"><span className="flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--color-ember)_16%,transparent)] px-2.5 py-1 text-[15px] font-bold text-[color:var(--color-ember)]" aria-label={`Serie: ${streak} Wochen`}><Flame size={17} className={streak > 0 ? "fill-current" : ""} /><span className="num">{streak}</span></span>{profile && <button onClick={() => { useNav.getState().setTab('profile'); useNav.getState().push({ name: 'avatar' }) }} aria-label="Avatar gestalten" className="press rounded-full"><Avatar config={avatarOf(profile)} size={34} /></button>}</span>}>
       <p className="-mt-1 px-5 text-[15px] text-[color:var(--ink-2)]">{new Date().toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
 
       {!settings.strengthTests?.length && !settings.hideTestHint && <TestHint />}

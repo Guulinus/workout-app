@@ -1,3 +1,4 @@
+import type { AvatarConfig } from '@/features/avatar/config'
 // ---------- Profile ----------
 export type Sex = 'male' | 'female'
 export type Goal = 'muscle' | 'fatloss' | 'strength' | 'fitness' | 'endurance'
@@ -37,6 +38,8 @@ export interface Profile {
   maxDumbbellKg?: number
   limitations: Limitation[]
   createdAt: number
+  /** your drawn character; until set, one is made up from your name */
+  avatar?: AvatarConfig
 }
 
 // ---------- Exercises ----------
@@ -201,6 +204,10 @@ export interface Session {
 
 // ---------- Settings ----------
 export type ThemeMode = 'auto' | 'light' | 'dark'
+export type Palette = 'classic' | 'ocean' | 'sunset' | 'forest' | 'lavender' | 'candy' | 'sand' | 'aurora'
+export type CardStyle = 'flat' | 'glass' | 'outline'
+export type Corners = 'normal' | 'soft' | 'sharp'
+export type TabStyle = 'floating' | 'classic'
 export type DayKind = 'training' | 'rest'
 export type TodayCard = 'rings' | 'next' | 'rank' | 'readiness' | 'nutrition' | 'badges' | 'challenge' | 'skill' | 'habits'
 
@@ -215,6 +222,10 @@ export interface PostureCheck {
 export interface Settings {
   id: 'app'
   theme: ThemeMode
+  palette?: Palette
+  cards?: CardStyle
+  corners?: Corners
+  tabStyle?: TabStyle
   accent: string
   units: 'kg' | 'lb'
   voice: boolean

@@ -1,13 +1,17 @@
-import { ChevronRight, Download, Dumbbell, Settings, Smartphone, Trash2, Upload } from 'lucide-react'
+import { ChevronRight, Download, Dumbbell, Palette, Pencil, Settings, Smartphone, Trash2, Upload } from 'lucide-react'
+import { Avatar } from '@/features/avatar/Avatar'
+import { avatarOf } from '@/features/avatar/config'
 import { useRef, useState } from 'react'
 import { useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
+import { haptic } from '@/lib/haptics'
 import { db, saveSettings } from '@/db/db'
 import { downloadBackup, importBackup, resetAll } from '@/db/backup'
 import { isStandalone, formatDuration } from '@/lib/device'
 import { bmi, bmr, macroTargets, tdee, ACTIVITY_DE } from '@/lib/tdee'
 import { age } from '@/features/plan/generator'
-import type { Activity, Profile, ThemeMode } from '@/lib/types'
+import type { Activity, CardStyle, Corners, Profile, TabStyle, ThemeMode } from '@/lib/types'
+import { CARD_STYLES, CORNERS, PALETTES, TAB_STYLES } from './themes'
 import { EXPERIENCE, EquipmentList, GOALS, LIMITATIONS } from '@/features/onboarding/Onboarding'
 import { Button, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, Toggle, cx } from '@/ui'
 
@@ -21,14 +25,19 @@ export function ProfileScreen() {
   const m = macroTargets(profile)
   return (
     <Screen title="Profil" right={<button aria-label="Einstellungen" onClick={() => push({ name: 'settings' })} className="press p-2 text-[color:var(--accent)]"><Settings size={22} /></button>}>
-      <button onClick={() => push({ name: 'editProfile' })} className="press mx-4 mt-2 flex w-[calc(100%-2rem)] items-center gap-4 rounded-[22px] bg-[var(--surface)] p-4 text-left shadow-[var(--shadow-soft)]">
-        <div className="title-round grid h-16 w-16 place-items-center rounded-full bg-[var(--accent)] text-[28px] font-bold text-white">{(profile.name || 'Du').slice(0, 1).toUpperCase()}</div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[20px] font-semibold">{profile.name || 'Dein Profil'}</div>
-          <div className="text-[15px] text-[color:var(--ink-2)]">{age(profile)} Jahre, {profile.heightCm} cm, {profile.weightKg} kg</div>
-        </div>
-        <ChevronRight size={20} className="text-[color:var(--ink-3)]" />
-      </button>
+      <div className="mx-4 mt-2 flex items-center gap-4 rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-soft)]">
+        <button onClick={() => push({ name: 'avatar' })} aria-label="Avatar gestalten" className="press relative shrink-0">
+          <Avatar config={avatarOf(profile)} size={72} />
+          <span className="absolute -bottom-0.5 -right-0.5 grid h-7 w-7 place-items-center rounded-full bg-[var(--accent)] text-white ring-[3px] ring-[var(--surface-base)]"><Pencil size={13} strokeWidth={2.6} /></span>
+        </button>
+        <button onClick={() => push({ name: 'editProfile' })} className="press flex min-w-0 flex-1 items-center gap-2 text-left">
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[20px] font-semibold">{profile.name || 'Dein Profil'}</div>
+            <div className="text-[15px] text-[color:var(--ink-2)]">{age(profile)} Jahre, {profile.heightCm} cm, {profile.weightKg} kg</div>
+          </div>
+          <ChevronRight size={20} className="text-[color:var(--ink-3)]" />
+        </button>
+      </div>
       {!standalone && (
         <div className="mx-4 mt-4 flex gap-3 rounded-[16px] bg-[color-mix(in_srgb,var(--color-sky)_12%,transparent)] p-4">
           <Smartphone size={22} className="mt-0.5 shrink-0 text-[color:var(--color-sky)]" />
@@ -52,6 +61,7 @@ export function ProfileScreen() {
         ))}
       </div>
       <Section>
+        <Row icon={Palette} iconColor="var(--color-plum)" title="Avatar gestalten" chevron onClick={() => push({ name: 'avatar' })} />
         <Row icon={Dumbbell} iconColor="var(--color-ember)" title="Equipment" value={`${profile.equipment.length - 1}`} chevron onClick={() => push({ name: 'equipment' })} />
         <Row icon={Settings} iconColor="var(--ink-3)" title="Einstellungen" subtitle="Darstellung, Startseite, Training, Kamera, Backup" chevron onClick={() => push({ name: 'settings' })} />
       </Section>
@@ -115,14 +125,54 @@ export function EquipmentScreen() {
   )
 }
 
+function LayoutChoice({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <div className="mb-1.5 px-1 text-[13px] font-medium text-[color:var(--ink-2)]">{label}</div>
+      {children}
+    </div>
+  )
+}
+
 export function AppearanceScreen() {
   const s = useSettings()
+  const systemDark = typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches
+  const dark = s.theme === 'dark' || (s.theme === 'auto' && systemDark)
   return (
     <Screen title="Darstellung" back="Profil">
       <Section title="Modus">
         <div className="p-3">
           <Segmented<ThemeMode> value={s.theme} onChange={(v) => saveSettings({ theme: v })} options={[{ value: 'auto', label: 'Automatisch' }, { value: 'light', label: 'Hell' }, { value: 'dark', label: 'Dunkel' }]} />
         </div>
+      </Section>
+      <h2 className="mx-8 mb-1.5 mt-6 text-[13px] font-medium text-[color:var(--ink-2)]">Stil</h2>
+      <div className="mx-4 grid grid-cols-4 gap-2.5">
+        {PALETTES.map((p) => {
+          const [bg, card, glow] = dark ? p.dark : p.light
+          const on = (s.palette ?? 'classic') === p.id
+          return (
+            <button key={p.id} onClick={() => { haptic(); void saveSettings({ palette: p.id, accent: p.accent }) }} aria-pressed={on} className="press flex flex-col items-center gap-1.5">
+              <span
+                className={cx('relative block aspect-[3/4] w-full overflow-hidden rounded-[14px] ring-offset-2 ring-offset-[var(--bg)] transition-shadow', on ? 'ring-[2.5px] ring-[var(--accent)]' : 'ring-1 ring-[color:var(--line)]')}
+                style={{ background: `radial-gradient(120% 70% at 20% 0%, ${glow}, transparent 70%), ${bg}` }}
+              >
+                <span className="absolute inset-x-2 top-3 block h-2 w-1/2 rounded-full" style={{ background: dark ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.7)' }} />
+                <span className="absolute inset-x-2 top-8 block h-7 rounded-[6px]" style={{ background: card, boxShadow: '0 1px 3px rgba(0,0,0,0.12)' }} />
+                <span className="absolute inset-x-2 top-[4.25rem] block h-4 rounded-[6px]" style={{ background: card, boxShadow: '0 1px 3px rgba(0,0,0,0.12)' }} />
+                <span className="absolute bottom-2.5 left-2 right-2 block h-3.5 rounded-full" style={{ background: p.accent }} />
+              </span>
+              <span className={cx('text-[12px] font-medium', on ? 'text-[color:var(--accent)]' : 'text-[color:var(--ink-2)]')}>{p.name}</span>
+            </button>
+          )
+        })}
+      </div>
+      <Section title="Layout" footer="Glas lässt die Farbe des Stils durchscheinen, Kontur zeigt nur Ränder.">
+        <div className="space-y-3 p-3">
+          <LayoutChoice label="Karten"><Segmented<CardStyle> value={s.cards ?? 'flat'} onChange={(v) => saveSettings({ cards: v })} options={CARD_STYLES} /></LayoutChoice>
+          <LayoutChoice label="Ecken"><Segmented<Corners> value={s.corners ?? 'normal'} onChange={(v) => saveSettings({ corners: v })} options={CORNERS} /></LayoutChoice>
+          <LayoutChoice label="Tab-Leiste"><Segmented<TabStyle> value={s.tabStyle ?? 'floating'} onChange={(v) => saveSettings({ tabStyle: v })} options={TAB_STYLES} /></LayoutChoice>
+        </div>
+        <div className="flex min-h-[46px] items-center border-t border-[color:var(--line)] px-4"><span className="flex-1">Beschriftung in der Tab-Leiste</span><Toggle checked={s.tabLabels !== false} label="Beschriftung in der Tab-Leiste" onChange={(v) => saveSettings({ tabLabels: v })} /></div>
       </Section>
       <Section title="Akzentfarbe">
         <div className="grid grid-cols-8 gap-2 p-4">

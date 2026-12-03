@@ -101,7 +101,7 @@ export function useCatalog() {
  * light → dark after the database loaded left it white.
  */
 export function useApplyTheme() {
-  const settings = useSetting((s) => ({ theme: s.theme, haptics: s.haptics, adjTop: s.adjTop, adjBottom: s.adjBottom, accent: s.accent }))
+  const settings = useSetting((s) => ({ theme: s.theme, haptics: s.haptics, adjTop: s.adjTop, adjBottom: s.adjBottom, accent: s.accent, palette: s.palette, cards: s.cards, corners: s.corners }))
   const loaded = useSettingsSaved() !== undefined
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
   const stored = localStorage.getItem('forge-theme') as Settings['theme'] | null
@@ -124,11 +124,24 @@ export function useApplyTheme() {
     root.style.setProperty('--adj-bottom', `${settings.adjBottom ?? 0}px`)
   }, [settings.adjTop, settings.adjBottom])
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark)
-    document.documentElement.style.setProperty('--accent', settings.accent)
-    // the app theme can differ from the system theme: set every theme-color tag
-    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', dark ? '#000000' : '#f2f3f5'))
-  }, [dark, settings.accent])
+    const root = document.documentElement
+    // until the database answered, keep the look index.html applied before the first paint
+    const palette = loaded ? (settings.palette ?? 'classic') : (localStorage.getItem('forge-palette') ?? 'classic')
+    root.classList.toggle('dark', dark)
+    root.style.background = '' // index.html set a first-paint colour; the stylesheet takes over
+    root.style.setProperty('--accent', settings.accent)
+    const set = (k: string, v: string | undefined, plain: string) => (v && v !== plain ? root.setAttribute(k, v) : root.removeAttribute(k))
+    set('data-palette', palette, 'classic')
+    set('data-cards', settings.cards, 'flat')
+    set('data-corners', settings.corners, 'normal')
+    // the status bar takes the page colour: set every theme-color tag, remember it for the next start
+    const bg = getComputedStyle(root).getPropertyValue('--bg').trim() || (dark ? '#000000' : '#f2f3f5')
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', bg))
+    if (loaded) {
+      localStorage.setItem('forge-palette', palette)
+      localStorage.setItem('forge-bg-' + (dark ? 'dark' : 'light'), bg)
+    }
+  }, [dark, loaded, settings.accent, settings.palette, settings.cards, settings.corners])
 }
 
 export function useNow(intervalMs = 1000) {

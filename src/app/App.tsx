@@ -29,6 +29,7 @@ const mealPlan = () => import('@/features/mealplan/MealPlanScreens')
 const PhysiqueScreen = lazyPart(() => import('@/features/assess/PhysiqueScreen'), 'PhysiqueScreen')
 const PostureScreen = lazyPart(() => import('@/features/assess/PostureScreen'), 'PostureScreen')
 const StrengthTestScreen = lazyPart(() => import('@/features/assess/StrengthTestScreen'), 'StrengthTestScreen')
+const AvatarScreen = lazyPart(() => import('@/features/avatar/AvatarScreen'), 'AvatarScreen')
 const ProductScreen = lazyPart(() => import('@/features/nutrition/ProductScreen'), 'ProductScreen')
 const MealPlanScreen = lazyPart(mealPlan, 'MealPlanScreen')
 const RecipesScreen = lazyPart(mealPlan, 'RecipesScreen')
@@ -78,6 +79,8 @@ const RouteView = memo(function RouteView({ route, tab }: { route: Route; tab: T
       return <SessionScreen id={route.id} />
     case 'tools':
       return <ToolsScreen />
+    case 'avatar':
+      return <AvatarScreen />
     case 'editProfile':
       return <EditProfileScreen />
     case 'equipment':
@@ -241,7 +244,7 @@ function StackScreen({ e, tab, depth, top, leaving, animateIn, onGone }: { e: En
   return (
     <div
       ref={ref}
-      className={cx('absolute inset-0 bg-[var(--bg)]', hidden && 'invisible', (isTop || leaving) && depth > 0 && 'shadow-[-8px_0_24px_rgba(0,0,0,0.12)]')}
+      className={cx('page-bg absolute inset-0', hidden && 'invisible', (isTop || leaving) && depth > 0 && 'shadow-[-8px_0_24px_rgba(0,0,0,0.12)]')}
       style={{ zIndex: depth }}
       aria-hidden={!isTop}
     >
@@ -293,19 +296,20 @@ function TabBar() {
   const running = useWorkout((s) => s.session)
   const openWorkout = useNav((s) => s.openWorkout)
   const labels = useSetting((s) => s.tabLabels) !== false
+  const classic = useSetting((s) => s.tabStyle) === 'classic'
   return (
-    <div className="tabbar pointer-events-none absolute inset-x-0 z-30 flex flex-col items-stretch gap-2 px-4">
+    <div className={cx('pointer-events-none absolute inset-x-0 z-30 flex flex-col items-stretch gap-2', classic ? 'bottom-0' : 'tabbar px-4')}>
       {running && tab !== 'today' && (
         <button
           onClick={() => openWorkout({})}
-          className="glass press pointer-events-auto mx-auto flex h-12 w-full max-w-md items-center gap-3 rounded-full px-5 text-left"
+          className={cx('glass press pointer-events-auto mx-auto flex h-12 max-w-md items-center gap-3 rounded-full px-5 text-left', classic ? 'w-[calc(100%-2rem)]' : 'w-full')}
         >
           <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--accent)]" />
           <span className="flex-1 truncate text-[15px] font-semibold">{running.dayName} läuft</span>
           <span className="text-[15px] font-semibold text-[color:var(--accent)]">Öffnen</span>
         </button>
       )}
-      <nav className="glass pointer-events-auto mx-auto flex h-[62px] w-full max-w-md items-stretch rounded-full p-1">
+      <nav className={cx('glass pointer-events-auto flex w-full items-stretch', classic ? 'tabbar-classic !rounded-none !border-x-0 !border-b-0 px-2' : 'mx-auto h-[62px] max-w-md rounded-full p-1')}>
         {TABS.map((t) => {
           const active = tab === t.id
           return (
@@ -314,11 +318,12 @@ function TabBar() {
               onClick={() => { if (tab !== t.id) haptic(); setTab(t.id) }}
               className={cx(
                 'relative flex flex-1 flex-col items-center justify-center gap-[3px] rounded-full transition-colors duration-200',
+                classic && 'h-[52px]',
                 active ? 'text-[color:var(--accent)]' : 'text-[color:var(--ink)]',
               )}
               aria-current={active ? 'page' : undefined}
             >
-              {active && <motion.span layoutId="tab-pill" className="absolute inset-0 rounded-full bg-[var(--fill)]" transition={{ type: 'spring', damping: 30, stiffness: 400 }} />}
+              {active && !classic && <motion.span layoutId="tab-pill" className="absolute inset-0 rounded-full bg-[var(--fill)]" transition={{ type: 'spring', damping: 30, stiffness: 400 }} />}
               <t.icon size={labels ? 22 : 25} strokeWidth={active ? 2.3 : 1.9} className="relative" />
               {labels ? <span className="relative text-[10px] font-semibold leading-none">{t.label}</span> : <span className="sr-only">{t.label}</span>}
             </button>
@@ -329,12 +334,27 @@ function TabBar() {
   )
 }
 
+/** Keeps the player on screen while it slides away after closing. */
+function WorkoutLayer() {
+  const req = useNav((s) => s.workout)
+  const [shown, setShown] = useState(req)
+  if (req && req !== shown) setShown(req)
+  const onGone = useCallback(() => setShown(null), [])
+  if (!shown) return null
+  return (
+    <ErrorBoundary>
+      <WorkoutPlayer req={shown} closing={!req} onGone={onGone} />
+    </ErrorBoundary>
+  )
+}
+
 export function App() {
   useApplyTheme()
   const profile = useProfile()
   const plan = useActivePlan()
   const error = useCatalogStore((s) => s.error)
-  const { tab, visited, workout } = useNav()
+  const tab = useNav((s) => s.tab)
+  const visited = useNav((s) => s.visited)
   const ready = !!profile && !!plan
   useEffect(() => {
     if (ready) prefetchLazyParts()
@@ -349,17 +369,13 @@ export function App() {
   if (!profile || !plan) return <Onboarding />
 
   return (
-    <div className="app-root overflow-hidden bg-[var(--bg)]">
+    <div className="app-root page-bg overflow-hidden">
       {error && <div className="pt-safe absolute inset-x-0 top-0 z-50 bg-[var(--color-danger)] px-4 py-2 text-center text-[14px] text-white">{error}</div>}
       {visited.map((t) => (
         <TabStack key={t} tab={t} active={t === tab} />
       ))}
       <TabBar />
-      {workout && (
-        <ErrorBoundary>
-          <WorkoutPlayer />
-        </ErrorBoundary>
-      )}
+      <WorkoutLayer />
       <Toasts />
       <HabitAutoSync />
     </div>
