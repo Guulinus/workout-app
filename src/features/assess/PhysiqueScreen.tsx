@@ -86,7 +86,7 @@ function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose
     void keepAwake(true)
     preload('pose', 'poseImage')
     navigator.mediaDevices
-      ?.getUserMedia({ video: { facingMode: facing, width: { ideal: 720 }, height: { ideal: 1280 } }, audio: false })
+      ?.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }) // landscape numbers: iOS turns them upright itself, portrait numbers come back sideways
       .then((s) => {
         if (cancelled) return s.getTracks().forEach((t) => t.stop())
         stream = s
