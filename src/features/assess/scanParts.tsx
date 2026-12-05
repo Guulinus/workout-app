@@ -1,5 +1,47 @@
-// Shared parts of the camera scans (physique, posture): stand-in figure and live skeleton.
+// Shared parts of the camera scans (physique, posture): camera view, stand-in figure and live skeleton.
+import { Loader2 } from 'lucide-react'
+import { useState, type RefObject } from 'react'
 import { BONES } from '@/features/camera/geometry'
+import { cx } from '@/ui'
+
+/**
+ * The whole, uncropped camera image in a box with the camera's own aspect ratio.
+ * One video element only: iOS Safari draws a stream shown in two videos unreliably.
+ * The size follows 'resize' too, because iOS reports the first frame turned sideways.
+ */
+export function CameraStage({ videoRef, canvasRef, mirror, pose }: { videoRef: RefObject<HTMLVideoElement | null>; canvasRef: RefObject<HTMLCanvasElement | null>; mirror: boolean; pose: 'front' | 'side' | 'back' }) {
+  const [dims, setDims] = useState<{ w: number; h: number } | null>(null)
+  const read = (v: HTMLVideoElement) => {
+    if (!v.videoWidth || !v.videoHeight) return
+    setDims((d) => (d && d.w === v.videoWidth && d.h === v.videoHeight ? d : { w: v.videoWidth, h: v.videoHeight }))
+  }
+  return (
+    <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(circle_at_50%_40%,#2a2a30,#000_75%)]">
+      <div
+        className="relative overflow-hidden"
+        style={dims ? { aspectRatio: `${dims.w} / ${dims.h}`, width: `min(100vw, calc(100dvh * ${dims.w / dims.h}))` } : { width: '100vw', height: '100dvh' }}
+      >
+        <video
+          ref={videoRef}
+          playsInline
+          muted
+          autoPlay
+          onLoadedMetadata={(e) => read(e.currentTarget)}
+          onResize={(e) => read(e.currentTarget)}
+          onPlaying={(e) => read(e.currentTarget)}
+          className={cx('absolute inset-0 h-full w-full object-cover transition-opacity duration-500', mirror && '-scale-x-100', dims ? 'opacity-100' : 'opacity-0')}
+        />
+        <canvas ref={canvasRef} className={cx('pointer-events-none absolute inset-0 h-full w-full', mirror && '-scale-x-100')} />
+        {dims && (
+          <svg viewBox={`0 0 ${dims.w} ${dims.h}`} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
+            <Guide pose={pose} w={dims.w} h={dims.h} />
+          </svg>
+        )}
+      </div>
+      {!dims && <Loader2 size={30} className="absolute animate-spin text-white/60" />}
+    </div>
+  )
+}
 
 type Pt = { x: number; y: number; visibility?: number }
 

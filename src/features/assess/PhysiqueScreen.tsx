@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useProfile, useSettings } from '@/app/hooks'
 import { db, saveSettings } from '@/db/db'
 import { getPose, getPoseImage, nextTimestamp, preload } from '@/features/camera/engine'
-import { Guide, drawBody } from './scanParts'
+import { CameraStage, drawBody } from './scanParts'
 import { AiError, effectiveKey, toDataUrl, visionJson } from '@/features/nutrition/cloudAi'
 import { BodyMap } from '@/features/progress/BodyMap'
 import { beep, keepAwake, speak, unlockAudio } from '@/lib/device'
@@ -65,9 +65,7 @@ function checkPose(lm: Pt[] | undefined, pose: Pose): string | null {
 function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose: () => void }) {
   const settings = useSettings()
   const videoRef = useRef<HTMLVideoElement>(null)
-  const bgRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [dims, setDims] = useState<{ w: number; h: number } | null>(null)
   const [facing, setFacing] = useState<'user' | 'environment'>('user')
   const [step, setStep] = useState(0)
   const [hint, setHint] = useState<string | null>('Kamera startet …')
@@ -92,7 +90,7 @@ function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose
       .then((s) => {
         if (cancelled) return s.getTracks().forEach((t) => t.stop())
         stream = s
-        for (const v of [videoRef.current, bgRef.current]) {
+        for (const v of [videoRef.current]) {
           if (!v) continue
           v.srcObject = s
           void v.play()
@@ -231,23 +229,7 @@ function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose
   return (
     <Portal>
       <motion.div className="fixed inset-0 z-[70] overflow-hidden bg-black text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-        {/* blurred fill behind the full, uncropped camera image */}
-        <video ref={bgRef} playsInline muted autoPlay aria-hidden className={cx('absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-2xl', facing === 'user' && '-scale-x-110')} />
-        <video
-          ref={videoRef}
-          playsInline
-          muted
-          autoPlay
-          onLoadedMetadata={(e) => setDims({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })}
-          className={cx('absolute inset-0 h-full w-full object-contain transition-opacity duration-500', facing === 'user' && '-scale-x-100', dims ? 'opacity-100' : 'opacity-0')}
-        />
-        <canvas ref={canvasRef} className={cx('pointer-events-none absolute inset-0 h-full w-full object-contain', facing === 'user' && '-scale-x-100')} />
-        {dims && (
-          <svg viewBox={`0 0 ${dims.w} ${dims.h}`} preserveAspectRatio="xMidYMid meet" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
-            <Guide pose={p.id} w={dims.w} h={dims.h} />
-          </svg>
-        )}
-        {!dims && <div className="absolute inset-0 grid place-items-center"><Loader2 size={30} className="animate-spin text-white/60" /></div>}
+        <CameraStage videoRef={videoRef} canvasRef={canvasRef} mirror={facing === 'user'} pose={p.id} />
         <div className="pt-safe absolute inset-x-0 top-0 flex items-center justify-between px-4">
           <button onClick={onClose} aria-label="Schliessen" className="press mt-2 grid h-10 w-10 place-items-center rounded-full bg-black/40 backdrop-blur"><X size={22} /></button>
           <div className="mt-2 text-center"><div className="text-[13px] text-white/70">Foto {step + 1} von {POSES.length}</div><div className="text-[17px] font-semibold">{p.title}</div></div>
