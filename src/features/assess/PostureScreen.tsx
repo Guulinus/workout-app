@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useProfile, useSettings } from '@/app/hooks'
 import { db, saveSettings } from '@/db/db'
 import { getPose, nextTimestamp, preload } from '@/features/camera/engine'
+import { openCamera, releaseCamera } from '@/features/camera/stream'
 import { beep, keepAwake, speak, unlockAudio } from '@/lib/device'
 import { haptic } from '@/lib/haptics'
 import { todayKey, uid } from '@/lib/id'
@@ -97,10 +98,9 @@ function PostureCamera({ onDone, onClose }: { onDone: (shots: Shot[]) => void; o
     let stream: MediaStream | null = null
     let cancelled = false
     void keepAwake(true)
-    navigator.mediaDevices
-      ?.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }) // landscape numbers: iOS turns them upright itself, portrait numbers come back sideways
+    openCamera(facing, { width: 1280, height: 720 }) // landscape numbers: iOS turns them upright itself, portrait numbers come back sideways
       .then((s) => {
-        if (cancelled) return s.getTracks().forEach((t) => t.stop())
+        if (cancelled) return releaseCamera(s)
         stream = s
         for (const v of [videoRef.current]) {
           if (!v) continue
@@ -111,7 +111,7 @@ function PostureCamera({ onDone, onClose }: { onDone: (shots: Shot[]) => void; o
       .catch(() => setHint('Kein Zugriff auf die Kamera. Erlaube ihn in den Einstellungen.'))
     return () => {
       cancelled = true
-      stream?.getTracks().forEach((t) => t.stop())
+      releaseCamera(stream)
       void keepAwake(false)
     }
   }, [facing])

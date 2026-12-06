@@ -11,6 +11,7 @@ import { Portal, cx } from '@/ui'
 import { ISSUES, createAnalyzer, setupHint, type Analyzer, type Output, type PushupMode } from './analyzers'
 import { CAM_USED, getFace, getPose, luminance, nextTimestamp, resetModel } from './engine'
 import { BONES, type Landmark } from './geometry'
+import { openCamera, releaseCamera } from './stream'
 
 export interface CameraResult {
   reps: number
@@ -122,10 +123,9 @@ export function CameraCounter({
     let stream: MediaStream | null = null
     let cancelled = false
     void keepAwake(true)
-    navigator.mediaDevices
-      ?.getUserMedia({ video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+    openCamera(facing, { width: 640, height: 480 })
       .then((s) => {
-        if (cancelled) return s.getTracks().forEach((t) => t.stop())
+        if (cancelled) return releaseCamera(s)
         stream = s
         for (const v of [videoRef.current, bgRef.current]) {
           if (!v) continue
@@ -135,15 +135,16 @@ export function CameraCounter({
       })
       .catch((e: Error) => {
         setError(
-          e.name === 'NotAllowedError'
+          e.name === 'NotSupportedError'
+            ? 'Die Kamera ist hier nicht verfügbar. Öffne die App über HTTPS oder vom Home-Bildschirm.'
+            : e.name === 'NotAllowedError'
             ? 'Kein Zugriff auf die Kamera. Erlaube ihn in den iPhone-Einstellungen unter Safari → Kamera und öffne die App neu.'
             : 'Die Kamera konnte nicht gestartet werden.',
         )
       })
-    if (!navigator.mediaDevices) setError('Die Kamera ist hier nicht verfügbar. Öffne die App über HTTPS oder vom Home-Bildschirm.')
     return () => {
       cancelled = true
-      stream?.getTracks().forEach((t) => t.stop())
+      releaseCamera(stream)
       void keepAwake(false)
     }
   }, [facing])

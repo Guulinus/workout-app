@@ -1,5 +1,6 @@
 import { Flashlight, Keyboard, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { openCamera, releaseCamera } from '@/features/camera/stream'
 import { beep, keepAwake } from '@/lib/device'
 import { Portal, cx } from '@/ui'
 
@@ -46,13 +47,13 @@ export function BarcodeScanner({ onCode, onClose }: { onCode: (code: string) => 
     void keepAwake(true)
     const run = async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
+        stream = await openCamera('environment', { width: 1280, height: 720 })
       } catch (e) {
         setError((e as Error).name === 'NotAllowedError' ? 'Kein Kamerazugriff. Erlaube ihn in den iPhone-Einstellungen oder gib den Barcode von Hand ein.' : 'Die Kamera konnte nicht gestartet werden.')
         setManual(true)
         return
       }
-      if (stopped) return stream.getTracks().forEach((t) => t.stop())
+      if (stopped) return releaseCamera(stream)
       const track = stream.getVideoTracks()[0]
       trackRef.current = track
       setTorchSupported(!!(track.getCapabilities?.() as { torch?: boolean } | undefined)?.torch)
@@ -94,7 +95,7 @@ export function BarcodeScanner({ onCode, onClose }: { onCode: (code: string) => 
     return () => {
       stopped = true
       clearTimeout(timer)
-      stream?.getTracks().forEach((t) => t.stop())
+      releaseCamera(stream)
       void keepAwake(false)
     }
   }, [onCode])

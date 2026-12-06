@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useProfile, useSettings } from '@/app/hooks'
 import { db, saveSettings } from '@/db/db'
 import { getPose, getPoseImage, nextTimestamp, preload } from '@/features/camera/engine'
+import { openCamera, releaseCamera } from '@/features/camera/stream'
 import { CameraStage, drawBody } from './scanParts'
 import { AiError, effectiveKey, toDataUrl, visionJson } from '@/features/nutrition/cloudAi'
 import { BodyMap } from '@/features/progress/BodyMap'
@@ -85,10 +86,9 @@ function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose
     let cancelled = false
     void keepAwake(true)
     preload('pose', 'poseImage')
-    navigator.mediaDevices
-      ?.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }) // landscape numbers: iOS turns them upright itself, portrait numbers come back sideways
+    openCamera(facing, { width: 1280, height: 720 }) // landscape numbers: iOS turns them upright itself, portrait numbers come back sideways
       .then((s) => {
-        if (cancelled) return s.getTracks().forEach((t) => t.stop())
+        if (cancelled) return releaseCamera(s)
         stream = s
         for (const v of [videoRef.current]) {
           if (!v) continue
@@ -99,7 +99,7 @@ function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose
       .catch(() => setHint('Kein Zugriff auf die Kamera. Erlaube ihn in den Einstellungen.'))
     return () => {
       cancelled = true
-      stream?.getTracks().forEach((t) => t.stop())
+      releaseCamera(stream)
       void keepAwake(false)
     }
   }, [facing])
