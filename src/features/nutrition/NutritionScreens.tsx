@@ -12,7 +12,7 @@ import { macroTargets } from '@/lib/tdee'
 import type { DayKind, Food, FoodEntry, Meal, Settings } from '@/lib/types'
 import { haptic } from '@/lib/haptics'
 import { findLink, forget, isSure, remember } from './foodLinks'
-import { Button, Portal, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, Toggle, cx } from '@/ui'
+import { Button, Portal, Ring, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, Toggle, cx } from '@/ui'
 import { useWorkout } from '@/features/workout/workoutStore'
 import { BarcodeScanner } from './BarcodeScanner'
 import { toast, undoable } from '@/ui/feedback'
@@ -130,17 +130,14 @@ export async function rememberFood(food: Food) {
 function KcalRing({ eaten, target }: { eaten: number; target: number }) {
   const size = 148
   const stroke = 14
-  const r = size / 2 - stroke / 2
-  const c = 2 * Math.PI * r
   const v = Math.min(1, eaten / Math.max(1, target))
   const over = eaten > target
   const left = Math.abs(target - eaten)
   return (
     <div className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="absolute inset-0 -rotate-90" aria-hidden>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--color-sage)" strokeOpacity={0.18} strokeWidth={stroke} />
-        <motion.circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={over ? 'var(--color-danger)' : 'var(--color-sage)'} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={c} initial={{ strokeDashoffset: c }} animate={{ strokeDashoffset: c * (1 - v) }} transition={{ duration: 0.9, ease: [0.2, 0.8, 0.2, 1] }} />
-      </svg>
+      <div className="absolute inset-0">
+        <Ring value={v} color={over ? 'var(--color-danger)' : 'var(--color-sage)'} track="color-mix(in srgb, var(--color-sage) 18%, transparent)" size={size} stroke={stroke} duration={900} />
+      </div>
       <div className="text-center">
         <div className="num text-[34px] font-bold leading-none">{fmt(left)}</div>
         <div className="mt-1 text-[13px] font-medium text-[color:var(--ink-2)]">{over ? 'kcal zu viel' : 'kcal übrig'}</div>

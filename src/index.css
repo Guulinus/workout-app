@@ -465,6 +465,22 @@ button {
   animation: enter-up 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
+/* light sweep over rank emblems */
+@keyframes emblem-sweep {
+  0%,
+  60% {
+    transform: translate3d(-130%, 0, 0) skewX(-20deg);
+  }
+  100% {
+    transform: translate3d(330%, 0, 0) skewX(-20deg);
+  }
+}
+.emblem-sweep {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0));
+  animation: emblem-sweep 4.5s linear infinite;
+  will-change: transform;
+}
+
 /* loading placeholder */
 @keyframes shimmer {
   from {

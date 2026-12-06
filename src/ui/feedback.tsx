@@ -46,10 +46,9 @@ export function Toasts() {
         {toasts.map((t) => (
           <motion.div
             key={t.id}
-            layout
-            initial={{ y: -24, opacity: 0, scale: 0.96 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: -16, opacity: 0, scale: 0.96 }}
+            initial={{ transform: 'translate3d(0px, -24px, 0) scale(0.96) rotate(0deg)', opacity: 0 }}
+            animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)', opacity: 1 }}
+            exit={{ transform: 'translate3d(0px, -16px, 0) scale(0.96) rotate(0deg)', opacity: 0 }}
             transition={{ type: 'spring', damping: 26, stiffness: 380 }}
             className={`glass flex max-w-sm items-center gap-2.5 rounded-full py-2.5 text-[15px] font-semibold ${t.action ? 'pointer-events-auto pl-4 pr-2' : 'px-4'}`}
           >

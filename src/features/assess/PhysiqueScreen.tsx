@@ -237,7 +237,7 @@ function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose
         </div>
         <AnimatePresence>
           {count !== null && (
-            <motion.div key={count} initial={{ scale: 1.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ opacity: 0 }} className="num pointer-events-none absolute inset-0 grid place-items-center text-[150px] font-bold drop-shadow-lg">{count}</motion.div>
+            <motion.div key={count} initial={{ transform: 'translate3d(0px, 0px, 0) scale(1.6) rotate(0deg)', opacity: 0 }} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)', opacity: 1 }} exit={{ opacity: 0 }} className="num pointer-events-none absolute inset-0 grid place-items-center text-[150px] font-bold drop-shadow-lg">{count}</motion.div>
           )}
         </AnimatePresence>
         <div className="pb-safe absolute inset-x-0 bottom-0 px-4">

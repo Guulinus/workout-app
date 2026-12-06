@@ -97,12 +97,12 @@ function CheckButton({ done, onClick, label }: { done: boolean; onClick: () => v
     <button aria-label={done ? `${label}: erledigt, rückgängig machen` : `${label}: abhaken`} onClick={onClick} className="press relative grid h-9 w-9 shrink-0 place-items-center">
       <motion.span
         className="absolute inset-0 rounded-full border-[2.5px]"
-        animate={{ borderColor: done ? 'var(--color-sage)' : 'var(--ink-3)', backgroundColor: done ? 'var(--color-sage)' : 'rgba(0,0,0,0)', scale: done ? [1, 1.18, 1] : 1 }}
+        animate={{ borderColor: done ? 'var(--color-sage)' : 'var(--ink-3)', backgroundColor: done ? 'var(--color-sage)' : 'rgba(0,0,0,0)', transform: done ? ['scale(1)', 'scale(1.18)', 'scale(1)'] : 'scale(1)' }}
         transition={{ duration: 0.32 }}
       />
       <AnimatePresence>
         {done && (
-          <motion.span key="c" className="relative text-white" initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0 }} transition={{ type: 'spring', damping: 12, stiffness: 420 }}>
+          <motion.span key="c" className="relative text-white" initial={{ transform: 'translate3d(0px, 0px, 0) scale(0) rotate(-30deg)' }} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)' }} exit={{ transform: 'translate3d(0px, 0px, 0) scale(0) rotate(0deg)' }} transition={{ type: 'spring', damping: 12, stiffness: 420 }}>
             <Check size={19} strokeWidth={3.2} />
           </motion.span>
         )}

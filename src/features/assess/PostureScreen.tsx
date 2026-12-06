@@ -8,7 +8,7 @@ import { beep, keepAwake, speak, unlockAudio } from '@/lib/device'
 import { haptic } from '@/lib/haptics'
 import { todayKey, uid } from '@/lib/id'
 import type { PostureCheck, Settings } from '@/lib/types'
-import { Button, Portal, Screen, Section, cx } from '@/ui'
+import { Button, Portal, Ring, Screen, Section, cx } from '@/ui'
 import { toast } from '@/ui/feedback'
 import { FIXES, analyzeFront, analyzeSide, averagePose, positionHint, routine, score, scoreLabel, type Finding, type FixId, type P, type View } from './posture'
 import { CameraStage, drawBody } from './scanParts'
@@ -235,15 +235,12 @@ function PostureCamera({ onDone, onClose }: { onDone: (shots: Shot[]) => void; o
 }
 
 function ScoreRing({ value }: { value: number }) {
-  const r = 52
-  const c = 2 * Math.PI * r
   const color = value >= 75 ? 'var(--color-sage)' : value >= 55 ? 'var(--color-sun)' : 'var(--color-ember)'
   return (
     <div className="relative grid h-[128px] w-[128px] shrink-0 place-items-center">
-      <svg viewBox="0 0 120 120" className="absolute inset-0 -rotate-90">
-        <circle cx="60" cy="60" r={r} fill="none" stroke="var(--fill)" strokeWidth="11" />
-        <motion.circle cx="60" cy="60" r={r} fill="none" stroke={color} strokeWidth="11" strokeLinecap="round" strokeDasharray={c} initial={{ strokeDashoffset: c }} animate={{ strokeDashoffset: c * (1 - value / 100) }} transition={{ duration: 1.1, ease: [0.2, 0.8, 0.2, 1] }} />
-      </svg>
+      <div className="absolute inset-0">
+        <Ring value={value / 100} color={color} track="var(--fill)" size={128} stroke={12} />
+      </div>
       <span className="num text-[38px] font-bold leading-none">{value}</span>
     </div>
   )

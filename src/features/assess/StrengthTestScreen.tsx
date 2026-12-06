@@ -218,7 +218,7 @@ export function StrengthTestScreen() {
     return (
       <Screen title="Dein Ergebnis" back>
         <div className="mt-2 flex flex-col items-center">
-          <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', damping: 12 }} className="grid h-36 w-36 place-items-center rounded-full" style={{ background: `conic-gradient(var(--accent) ${summary.s.score * 3.6}deg, var(--fill) 0)` }}>
+          <motion.div initial={{ transform: 'translate3d(0px, 0px, 0) scale(0.6) rotate(0deg)', opacity: 0 }} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)', opacity: 1 }} transition={{ type: 'spring', damping: 12 }} className="grid h-36 w-36 place-items-center rounded-full" style={{ background: `conic-gradient(var(--accent) ${summary.s.score * 3.6}deg, var(--fill) 0)` }}>
             <div className="grid h-[118px] w-[118px] place-items-center rounded-full bg-[var(--bg)]">
               <span className="num text-[44px] font-black">{summary.s.score}</span>
             </div>
@@ -297,14 +297,14 @@ export function StrengthTestScreen() {
             </div>
           </motion.div>
         ) : phase === 'fail' ? (
-          <motion.div key="fail" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+          <motion.div key="fail" initial={{ transform: 'translate3d(0px, 10px, 0) scale(1) rotate(0deg)', opacity: 0 }} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)', opacity: 1 }} exit={{ opacity: 0 }} className="flex flex-1 flex-col items-center justify-center px-6 text-center">
             <div className="text-[22px] font-bold">Gut gekämpft!</div>
             <p className="mt-1 text-[15px] text-[color:var(--ink-2)]">Wie viel hast du bei {ex?.title} geschafft?</p>
             <div className="mt-6"><Stepper value={failValue} min={0} max={levelTarget(lvl) - 1} format={(v) => `${v} ${lvl.seconds ? 's' : 'Wdh.'}`} onChange={setFailValue} /></div>
             <Button className="mt-8 w-full max-w-xs" onClick={() => fail(failValue)}>Station abschliessen</Button>
           </motion.div>
         ) : (
-          <motion.div key={`${si}-${li}`} initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} className="scroll-area flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-4">
+          <motion.div key={`${si}-${li}`} initial={{ transform: 'translate3d(30px, 0px, 0) scale(1) rotate(0deg)', opacity: 0 }} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)', opacity: 1 }} exit={{ transform: 'translate3d(-30px, 0px, 0) scale(1) rotate(0deg)', opacity: 0 }} className="scroll-area flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-4">
             {ex && <ExerciseImage ex={ex} animate className="aspect-[3/2] w-full" rounded="rounded-[20px]" />}
             <div className="mt-4 text-[13px] font-medium text-[color:var(--ink-2)]">Stufe {li + 1} von {st.levels.length}</div>
             <h2 className="title-round text-[28px] font-bold leading-tight">{ex?.title}</h2>

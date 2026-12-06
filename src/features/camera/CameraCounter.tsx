@@ -442,7 +442,7 @@ export function CameraCounter({
       {/* big counter */}
       {phase === 'live' && (
         <div className="pointer-events-none absolute inset-x-0 top-[calc(var(--safe-top)+64px)] flex flex-col items-center">
-          <motion.div key={value} initial={{ scale: 1.25 }} animate={{ scale: 1 }} transition={{ type: 'spring', damping: 14, stiffness: 400 }} className="num text-[112px] font-bold leading-none drop-shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
+          <motion.div key={value} initial={{ transform: 'translate3d(0px, 0px, 0) scale(1.25) rotate(0deg)' }} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)' }} transition={{ type: 'spring', damping: 14, stiffness: 400 }} className="num text-[112px] font-bold leading-none drop-shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
             {value}
           </motion.div>
           <div className="num -mt-1 text-[17px] font-semibold opacity-80">{hold ? `von ${target} Sek.` : `von ${target}`}{sets > 1 ? `, Satz ${setIdx + 1} von ${sets}` : ''}</div>
@@ -482,7 +482,7 @@ export function CameraCounter({
       {/* countdown */}
       <AnimatePresence>
         {phase === 'countdown' && (
-          <motion.div key={countdown} initial={{ scale: 1.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ opacity: 0 }} className="num pointer-events-none absolute inset-0 grid place-items-center text-[160px] font-bold drop-shadow-lg">
+          <motion.div key={countdown} initial={{ transform: 'translate3d(0px, 0px, 0) scale(1.6) rotate(0deg)', opacity: 0 }} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)', opacity: 1 }} exit={{ opacity: 0 }} className="num pointer-events-none absolute inset-0 grid place-items-center text-[160px] font-bold drop-shadow-lg">
             {countdown}
           </motion.div>
         )}
@@ -514,7 +514,7 @@ export function CameraCounter({
           <div className="mb-4 space-y-3">
             <AnimatePresence mode="wait">
               {(out.hint || out.status !== 'ready') && (
-                <motion.div key={out.hint ?? out.status} initial={{ y: 8, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ opacity: 0 }} className={cx('mx-auto w-fit rounded-full px-4 py-2 text-[15px] font-semibold backdrop-blur', out.bad?.length ? 'bg-[#ff453a]/85' : 'bg-black/55')}>
+                <motion.div key={out.hint ?? out.status} initial={{ transform: 'translate3d(0px, 8px, 0) scale(1) rotate(0deg)', opacity: 0 }} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)', opacity: 1 }} exit={{ opacity: 0 }} className={cx('mx-auto w-fit rounded-full px-4 py-2 text-[15px] font-semibold backdrop-blur', out.bad?.length ? 'bg-[#ff453a]/85' : 'bg-black/55')}>
                   {out.hint ?? (out.status === 'calibrating' ? 'Kurz ruhig halten …' : 'Suche dich im Bild …')}
                 </motion.div>
               )}

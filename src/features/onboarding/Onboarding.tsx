@@ -140,7 +140,7 @@ export function Onboarding() {
       title: '',
       body: (
         <div className="flex min-h-[60vh] flex-col justify-end px-6 pb-4">
-          <motion.div initial={{ scale: 0.6, opacity: 0, rotate: -8 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} transition={{ type: 'spring', damping: 14 }} className="mb-8">
+          <motion.div initial={{ transform: 'translate3d(0px, 0px, 0) scale(0.6) rotate(-8deg)', opacity: 0 }} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)', opacity: 1 }} transition={{ type: 'spring', damping: 14 }} className="mb-8">
             <img src={`${import.meta.env.BASE_URL}icons/icon.svg`} alt="" className="h-20 w-20 rounded-[22px] shadow-lg" />
           </motion.div>
           <h1 className="title-round text-[44px] font-bold leading-[1.02]">Training, das mit dir wächst.</h1>
@@ -318,9 +318,9 @@ export function Onboarding() {
           <motion.div
             key={step.key}
             custom={dir}
-            initial={{ x: dir * 60, opacity: 0 }}
-            animate={{ x: 0, opacity: 1 }}
-            exit={{ x: dir * -60, opacity: 0 }}
+            initial={{ transform: `translate3d(${dir * 60}px, 0px, 0) scale(1) rotate(0deg)`, opacity: 0 }}
+            animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)', opacity: 1 }}
+            exit={{ transform: `translate3d(${dir * -60}px, 0px, 0) scale(1) rotate(0deg)`, opacity: 0 }}
             transition={{ type: 'spring', damping: 30, stiffness: 300 }}
             className="pb-8"
           >

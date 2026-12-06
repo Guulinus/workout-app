@@ -133,7 +133,7 @@ export function AvatarScreen() {
       {/* preview and categories stay on top while you scroll through the options */}
       <div className="sticky top-0 z-10 -mt-1 bg-[var(--bg)]/85 pb-2 pt-1 backdrop-blur-xl">
         <div className="relative mx-auto grid w-fit place-items-center">
-          <motion.div key={spin} initial={spin ? { scale: 0.9, rotate: -6 } : false} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', damping: 12, stiffness: 260 }} className="rounded-full shadow-[0_18px_40px_-18px_rgba(0,0,0,0.45)]">
+          <motion.div key={spin} initial={spin ? { transform: 'translate3d(0px, 0px, 0) scale(0.9) rotate(-6deg)' } : false} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)' }} transition={{ type: 'spring', damping: 12, stiffness: 260 }} className="rounded-full shadow-[0_18px_40px_-18px_rgba(0,0,0,0.45)]">
             <Avatar config={a} size={150} />
           </motion.div>
           <button onClick={shuffle} aria-label="Zufälliger Avatar" className="press absolute -bottom-1 -right-1 grid h-11 w-11 place-items-center rounded-full bg-[var(--surface-base)] text-[color:var(--accent)] shadow-[0_6px_18px_-6px_rgba(0,0,0,0.35)] ring-1 ring-[color:var(--line)]">
@@ -237,7 +237,7 @@ export function AvatarScreen() {
       <p className="mx-8 mt-6 text-center text-[13px] text-[color:var(--ink-3)]">Wird automatisch gespeichert. Trainiere, um mehr freizuschalten.</p>
 
       {toast && (
-        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="pointer-events-none fixed inset-x-0 bottom-28 z-50 mx-auto w-fit rounded-full bg-[var(--surface-base)] px-4 py-2 text-[13px] font-medium shadow-lg ring-1 ring-[color:var(--line)]">
+        <motion.div initial={{ transform: 'translate3d(0px, 12px, 0) scale(1) rotate(0deg)', opacity: 0 }} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)', opacity: 1 }} className="pointer-events-none fixed inset-x-0 bottom-28 z-50 mx-auto w-fit rounded-full bg-[var(--surface-base)] px-4 py-2 text-[13px] font-medium shadow-lg ring-1 ring-[color:var(--line)]">
           {toast}
         </motion.div>
       )}

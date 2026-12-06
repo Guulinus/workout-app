@@ -479,7 +479,7 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
                           <NumInput label={`Wiederholungen Satz ${si + 1}`} value={s.reps} done={s.done} onChange={(v) => w.updateSet(w.current, si, { reps: v })} />
                         )}
                         <button aria-label={s.done ? 'Satz zurücksetzen' : 'Satz abhaken'} onClick={() => completeSet(si)} className={cx('press grid h-10 w-12 place-items-center rounded-[10px] transition-colors', s.done ? 'bg-[var(--color-sage)] text-white' : 'bg-[var(--fill)] text-[color:var(--ink-3)]')}>
-                          <motion.span key={s.done ? 'on' : 'off'} initial={s.done ? { scale: 0.4 } : false} animate={{ scale: 1 }} transition={{ type: 'spring', damping: 9, stiffness: 420 }}>
+                          <motion.span key={s.done ? 'on' : 'off'} initial={s.done ? { transform: 'translate3d(0px, 0px, 0) scale(0.4) rotate(0deg)' } : false} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)' }} transition={{ type: 'spring', damping: 9, stiffness: 420 }}>
                             {s.camera ? <ShieldCheck size={22} strokeWidth={2.6} /> : <Check size={22} strokeWidth={3} />}
                           </motion.span>
                         </button>

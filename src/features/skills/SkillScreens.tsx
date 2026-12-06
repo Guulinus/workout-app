@@ -202,7 +202,7 @@ export function SkillScreen({ id }: { id: string }) {
 
       {p && (
         <AnimatePresence mode="wait">
-          <motion.div key={shownStage} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+          <motion.div key={shownStage} initial={{ transform: 'translate3d(0px, 8px, 0) scale(1) rotate(0deg)', opacity: 0 }} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)', opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
             <Section title={shownStage === p.stage && !p.done ? `Heute: Stufe ${shownStage + 1}` : `Stufe ${shownStage + 1}: ${st.name}`} footer={st.focus}>
               {st.drills.map((dr, i) => {
                 const ex = catalog?.get(dr.ex)

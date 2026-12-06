@@ -22,7 +22,8 @@ export function Emblem({ score, size = 76, glow = false, shine = true }: { score
   const gem = t.index >= 5 && t.index < 7
   const crown = t.index === 7
   return (
-    <svg width={size} height={size} viewBox="0 0 120 120" className="shrink-0" style={glow ? { filter: `drop-shadow(0 0 ${size / 7}px ${c})` } : undefined} aria-label={t.label} role="img">
+    <span className="relative inline-block shrink-0 align-middle" style={{ width: size, height: size }}>
+    <svg width={size} height={size} viewBox="0 0 120 120" className="block" style={glow ? { filter: `drop-shadow(0 0 ${size / 7}px ${c})` } : undefined} aria-label={t.label} role="img">
       <defs>
         <linearGradient id={`m${id}`} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor={`color-mix(in srgb, ${c} 45%, white)`} />
@@ -34,12 +35,6 @@ export function Emblem({ score, size = 76, glow = false, shine = true }: { score
           <stop offset="0" stopColor={`color-mix(in srgb, ${c} 80%, white)`} />
           <stop offset="1" stopColor={`color-mix(in srgb, ${c} 55%, black)`} />
         </linearGradient>
-        <linearGradient id={`s${id}`} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="rgba(255,255,255,0)" />
-          <stop offset="0.5" stopColor="rgba(255,255,255,0.75)" />
-          <stop offset="1" stopColor="rgba(255,255,255,0)" />
-        </linearGradient>
-        <clipPath id={`c${id}`}><polygon points={hex(44)} /></clipPath>
       </defs>
 
       {leaves && (
@@ -63,15 +58,6 @@ export function Emblem({ score, size = 76, glow = false, shine = true }: { score
       <polygon points={hex(41)} fill={neutral ? 'var(--fill)' : `url(#f${id})`} stroke={neutral ? 'var(--line)' : 'rgba(255,255,255,0.45)'} strokeWidth="1.5" />
       {!neutral && <polygon points={hex(33)} fill="none" stroke="rgba(0,0,0,0.18)" strokeWidth="1.5" />}
 
-      {/* light sweep */}
-      {!neutral && shine && (
-        <g clipPath={`url(#c${id})`}>
-          <rect x="-60" y="0" width="40" height="120" fill={`url(#s${id})`} transform="skewX(-20)">
-            <animate attributeName="x" values="-60;-60;170" keyTimes="0;0.6;1" dur="4.5s" repeatCount="indefinite" />
-          </rect>
-        </g>
-      )}
-
       {gem && (
         <g>
           <polygon points="60,4 70,14 60,24 50,14" fill={t.index === 6 ? '#b9d4ff' : '#9ff3ea'} stroke="white" strokeWidth="1.5" />
@@ -89,6 +75,13 @@ export function Emblem({ score, size = 76, glow = false, shine = true }: { score
         {neutral ? '?' : crown ? '★' : t.roman}
       </text>
     </svg>
+    {/* light sweep over the metal: a CSS transform, so it costs the main thread nothing */}
+    {!neutral && shine && (
+      <span className="pointer-events-none absolute inset-0 overflow-hidden" style={{ clipPath: 'polygon(50% 15%, 81.75% 33.33%, 81.75% 70%, 50% 88.33%, 18.25% 70%, 18.25% 33.33%)' }} aria-hidden>
+        <span className="emblem-sweep absolute inset-y-[-10%] left-0 w-[34%]" />
+      </span>
+    )}
+    </span>
   )
 }
 
@@ -111,27 +104,31 @@ export function Celebration({ data, onClose }: { data: CelebrationData | null; o
     <Portal>
       <AnimatePresence>
         {data && (
-          <motion.div className="fixed inset-0 z-[90] flex flex-col items-center justify-center overflow-hidden bg-black/85 px-8 text-center text-white backdrop-blur-md" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => { haptic(); onClose() }}>
-            {/* rotating light rays */}
+          <motion.div className="fixed inset-0 z-[90] flex flex-col items-center justify-center overflow-hidden bg-black/90 px-8 text-center text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => { haptic(); onClose() }}>
+            {/* rotating light rays: grow in once, then turn slowly (both on the graphics chip) */}
             <motion.div
               className="pointer-events-none absolute h-[140vmax] w-[140vmax]"
-              style={{ background: `repeating-conic-gradient(from 0deg, color-mix(in srgb, ${data.color} 22%, transparent) 0deg 8deg, transparent 8deg 22deg)`, maskImage: 'radial-gradient(circle, black 0%, transparent 45%)', WebkitMaskImage: 'radial-gradient(circle, black 0%, transparent 45%)' }}
-              initial={{ rotate: 0, scale: 0.6, opacity: 0 }}
-              animate={{ rotate: 360, scale: 1, opacity: 1 }}
-              transition={{ rotate: { duration: 30, repeat: Infinity, ease: 'linear' }, scale: { duration: 0.8, ease: [0.2, 0.8, 0.2, 1] }, opacity: { duration: 0.6 } }}
-            />
+              initial={{ transform: 'scale(0.6)', opacity: 0 }}
+              animate={{ transform: 'scale(1)', opacity: 1 }}
+              transition={{ transform: { duration: 0.8, ease: [0.2, 0.8, 0.2, 1] }, opacity: { duration: 0.6 } }}
+            >
+              <div
+                className="h-full w-full animate-[spin_30s_linear_infinite]"
+                style={{ background: `repeating-conic-gradient(from 0deg, color-mix(in srgb, ${data.color} 22%, transparent) 0deg 8deg, transparent 8deg 22deg)`, maskImage: 'radial-gradient(circle, black 0%, transparent 45%)', WebkitMaskImage: 'radial-gradient(circle, black 0%, transparent 45%)' }}
+              />
+            </motion.div>
             <div className="relative grid place-items-center">
               {particles.map((p, i) => (
                 <motion.span
                   key={i}
                   className="absolute rounded-full"
                   style={{ width: p.s, height: p.s, background: i % 3 ? data.color : 'white' }}
-                  initial={{ x: 0, y: 0, opacity: 1, scale: 1 }}
-                  animate={{ x: Math.cos(p.a) * p.d, y: Math.sin(p.a) * p.d, opacity: 0, scale: 0.4 }}
+                  initial={{ transform: 'translate3d(0px, 0px, 0) scale(1)', opacity: 1 }}
+                  animate={{ transform: `translate3d(${Math.cos(p.a) * p.d}px, ${Math.sin(p.a) * p.d}px, 0) scale(0.4)`, opacity: 0 }}
                   transition={{ duration: 1.1, delay: 0.25 + p.delay, ease: [0.1, 0.8, 0.3, 1] }}
                 />
               ))}
-              <motion.div initial={{ scale: 0.2, rotate: -25, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ type: 'spring', damping: 11, stiffness: 160, delay: 0.1 }}>
+              <motion.div initial={{ transform: 'scale(0.2) rotate(-25deg)', opacity: 0 }} animate={{ transform: 'scale(1) rotate(0deg)', opacity: 1 }} transition={{ type: 'spring', damping: 11, stiffness: 160, delay: 0.1 }}>
                 {data.kind === 'rank' && data.score !== undefined ? (
                   <Emblem score={data.score} size={168} glow />
                 ) : (
@@ -141,7 +138,7 @@ export function Celebration({ data, onClose }: { data: CelebrationData | null; o
                 )}
               </motion.div>
             </div>
-            <motion.div className="relative mt-8" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.45, duration: 0.4 }}>
+            <motion.div className="relative mt-8" initial={{ transform: 'translate3d(0px, 20px, 0)', opacity: 0 }} animate={{ transform: 'translate3d(0px, 0px, 0)', opacity: 1 }} transition={{ delay: 0.45, duration: 0.4 }}>
               <div className="text-[16px] font-semibold text-white/60">{data.kind === 'rank' ? 'Neuer Rang' : data.kind === 'skill' ? 'Skill' : 'Level aufgestiegen'}</div>
               <div className="title-round mt-1 text-[42px] font-black leading-tight" style={{ color: data.color }}>{data.title}</div>
               <div className="mt-2 text-[16px] text-white/75">{data.subtitle}</div>

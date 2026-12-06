@@ -1,4 +1,3 @@
-import { motion } from 'motion/react'
 import { ChevronLeft, ChevronRight, Minus, Plus, type LucideIcon } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -404,31 +403,74 @@ export function Sheet({ open, onClose, children, title }: { open: boolean; onClo
 export function Rings({ rings, size = 132, stroke = 14 }: { rings: { value: number; color: string; label?: string }[]; size?: number; stroke?: number }) {
   const gap = 3
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={rings.map((r) => `${r.label}: ${Math.round(r.value * 100)}%`).join(', ')}>
+    <div className="relative shrink-0" style={{ width: size, height: size }} role="img" aria-label={rings.map((r) => `${r.label}: ${Math.round(r.value * 100)}%`).join(', ')}>
       {rings.map((r, i) => {
-        const radius = size / 2 - stroke / 2 - i * (stroke + gap)
-        const c = 2 * Math.PI * radius
-        const v = Math.max(0, Math.min(1, r.value))
+        const inset = i * (stroke + gap)
         return (
-          <g key={i} transform={`rotate(-90 ${size / 2} ${size / 2})`}>
-            <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={r.color} strokeOpacity={0.18} strokeWidth={stroke} />
-            <motion.circle
-              cx={size / 2}
-              cy={size / 2}
-              r={radius}
-              fill="none"
-              stroke={r.color}
-              strokeWidth={stroke}
-              strokeLinecap="round"
-              strokeDasharray={c}
-              initial={{ strokeDashoffset: c }}
-              animate={{ strokeDashoffset: c * (1 - v) }}
-              transition={{ duration: 1.1, ease: [0.2, 0.8, 0.2, 1], delay: 0.1 + i * 0.12 }}
-            />
-          </g>
+          <div key={i} className="absolute" style={{ left: inset, top: inset }}>
+            <Ring value={r.value} color={r.color} size={size - 2 * inset} stroke={stroke} delay={100 + i * 120} />
+          </div>
         )
       })}
-    </svg>
+    </div>
+  )
+}
+
+const ringEase = (t: number) => 1 - Math.pow(1 - t, 3)
+const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/**
+ * A progress ring that fills up smoothly even in iOS Low Power Mode.
+ * SVG stroke animations are drawn by JavaScript frame by frame (throttled to 30 fps there);
+ * this ring is two half circles that only rotate, which the graphics chip animates by itself.
+ */
+export function Ring({ value, color, size, stroke, track, delay = 0, duration = 1100 }: { value: number; color: string; size: number; stroke: number; track?: string; delay?: number; duration?: number }) {
+  const v = Math.max(0, Math.min(1, value))
+  const right = useRef<HTMLDivElement>(null)
+  const left = useRef<HTMLDivElement>(null)
+  const cap = useRef<HTMLDivElement>(null)
+  const shown = useRef(0)
+  // 46° / 224° instead of 45° / 225°: the hidden half never peeks out as a hairline at the bottom
+  const parts = (deg: number) => [46 + Math.min(deg, 180), 224 + Math.max(0, deg - 180), deg] as const
+  useLayoutEffect(() => {
+    const from = shown.current
+    const to = v * 360
+    shown.current = to
+    const els = [right.current, left.current, cap.current]
+    if (els.some((e) => !e)) return
+    const end = parts(to)
+    els.forEach((e, k) => (e!.style.transform = `rotate(${end[k]}deg)`))
+    if (reducedMotion() || Math.abs(to - from) < 0.5) return
+    // sampled curve: both halves and the end cap move as one eased sweep
+    const N = 24
+    const frames = Array.from({ length: N + 1 }, (_, j) => parts(from + (to - from) * ringEase(j / N)))
+    const anims = els.map((e, k) => e!.animate(frames.map((f, j) => ({ transform: `rotate(${f[k]}deg)`, offset: j / N })), { duration, delay, easing: 'linear', fill: 'backwards' }))
+    return () => anims.forEach((a) => a.cancel())
+  }, [v, delay, duration])
+  const half = (rot: 'r' | 'l') => (
+    <div className="absolute top-0 h-full w-1/2 overflow-hidden" style={rot === 'r' ? { left: '50%' } : { left: 0 }}>
+      <div
+        ref={rot === 'r' ? right : left}
+        className="absolute top-0 rounded-full"
+        style={{ width: size, height: size, left: rot === 'r' ? -size / 2 : 0, border: `${stroke}px solid transparent`, borderBottomColor: color, borderLeftColor: color, transform: `rotate(${rot === 'r' ? 46 : 224}deg)` }}
+      />
+    </div>
+  )
+  return (
+    <div className="relative" style={{ width: size, height: size }} aria-hidden>
+      <div className="absolute inset-0 rounded-full" style={{ border: `${stroke}px solid ${track ?? color}`, opacity: track ? 1 : 0.18 }} />
+      {v > 0 && (
+        <>
+          {half('r')}
+          {half('l')}
+          {/* round ends: one fixed at the top, one riding along with the tip */}
+          <span className="absolute top-0 rounded-full" style={{ width: stroke, height: stroke, left: (size - stroke) / 2, background: color }} />
+          <div ref={cap} className="absolute inset-0" style={{ transform: 'rotate(0deg)' }}>
+            <span className="absolute top-0 rounded-full" style={{ width: stroke, height: stroke, left: (size - stroke) / 2, background: color }} />
+          </div>
+        </>
+      )}
+    </div>
   )
 }
 

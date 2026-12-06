@@ -412,7 +412,7 @@ export function App() {
   if (profile === null || plan === null)
     return (
       <div className="app-root grid place-items-center bg-[var(--bg)]">
-        <motion.img src={`${import.meta.env.BASE_URL}icons/icon.svg`} alt="" className="h-20 w-20 rounded-[22px]" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.4, delay: 0.15 }} />
+        <motion.img src={`${import.meta.env.BASE_URL}icons/icon.svg`} alt="" className="h-20 w-20 rounded-[22px]" initial={{ transform: 'translate3d(0px, 0px, 0) scale(0.9) rotate(0deg)', opacity: 0 }} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)', opacity: 1 }} transition={{ duration: 0.4, delay: 0.15 }} />
       </div>
     )
   if (!profile || !plan) return <Onboarding />
