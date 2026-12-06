@@ -1,8 +1,7 @@
-import { useLiveQuery } from 'dexie-react-hooks'
 import { AnimatePresence, motion } from 'motion/react'
 import { Armchair, ArrowDownToLine, Bird, Check, ChevronRight, ChevronsUp, Clock, Feather, Flag, Footprints, Hand, Lock, MoveHorizontal, PersonStanding, Play, Trophy, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useCatalog, useSettings } from '@/app/hooks'
+import { useCatalog, useSessions, useSettings } from '@/app/hooks'
 import { goTo, useNav } from '@/app/nav'
 import { db, saveSettings } from '@/db/db'
 import { SKILLS, type Skill } from '@/data/skills'
@@ -43,7 +42,7 @@ export function SkillIcon({ skill, size = 44, done }: { skill: Skill; size?: num
 /** All started skills with their live state; passes stages reached in normal training. */
 export function useSkills() {
   const s = useSettings()
-  const sessions = useLiveQuery(() => db.sessions.toArray(), [])
+  const sessions = useSessions()
   const list = s.skills ?? []
   const reached = useMemo(() => {
     if (!sessions) return ''

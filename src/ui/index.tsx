@@ -81,7 +81,7 @@ export function Screen({
 // ---------------------------------------------------------------------------
 export function Section({ title, footer, children, className }: { title?: ReactNode; footer?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cx('enter mx-4 mt-6', className)}>
+    <section className={cx('mx-4 mt-6', className)}>
       {title && <h2 className="mb-1.5 px-4 text-[13px] font-medium text-[color:var(--ink-2)]">{title}</h2>}
       <div className="overflow-hidden rounded-[14px] bg-[var(--surface)] shadow-[var(--shadow-soft)]">{children}</div>
       {footer && <p className="mt-1.5 px-4 text-[13px] leading-snug text-[color:var(--ink-3)]">{footer}</p>}

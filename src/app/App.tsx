@@ -2,7 +2,7 @@ import { HabitAutoSync, HabitsScreen } from '@/features/habits/HabitScreens'
 import { SkillScreen, SkillsScreen } from '@/features/skills/SkillScreens'
 import { ChallengesScreen } from '@/features/progress/ChallengeViews'
 import { motion } from 'motion/react'
-import { Suspense, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Suspense, memo, startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Apple, Dumbbell, LineChart, Sun, UserRound, type LucideIcon } from 'lucide-react'
 import { useActivePlan, useApplyTheme, useCatalogStore, useProfile, useSetting } from './hooks'
 import { useNav, type Entry, type Route, type Tab } from './nav'
@@ -159,8 +159,17 @@ function slide(el: HTMLElement, toPct: number, ms = DURATION, done?: () => void)
     done?.()
     return
   }
+  // no backdrop blur on a sliding screen (see index.css): the most expensive thing for iOS to draw
+  el.dataset.moving = ''
   const anim = el.animate([{ transform: `translate3d(${fromPx}px,0,0)` }, { transform: `translate3d(${toPx}px,0,0)` }], { duration: ms, easing: EASE })
-  if (done) anim.onfinish = done
+  const end = () => {
+    if (!el.getAnimations().some((a) => a !== anim && a.playState === 'running')) delete el.dataset.moving
+  }
+  anim.onfinish = () => {
+    end()
+    done?.()
+  }
+  anim.oncancel = end
 }
 
 /** One pushed screen. The top screen can be dragged back from the left edge. */
@@ -309,7 +318,15 @@ function TabBar() {
           <span className="text-[15px] font-semibold text-[color:var(--accent)]">Öffnen</span>
         </button>
       )}
-      <nav className={cx('glass pointer-events-auto flex w-full items-stretch', classic ? 'tabbar-classic !rounded-none !border-x-0 !border-b-0 px-2' : 'mx-auto h-[62px] max-w-md rounded-full p-1')}>
+      <nav className={cx('glass pointer-events-auto relative flex w-full items-stretch', classic ? 'tabbar-classic !rounded-none !border-x-0 !border-b-0 px-2' : 'mx-auto h-[62px] max-w-md rounded-full p-1')}>
+        {!classic && (
+          // one pill that glides on the GPU (CSS transform), so it never waits for the new tab to render
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-y-1 left-1 rounded-full bg-[var(--fill)] transition-transform duration-[380ms] ease-[cubic-bezier(0.32,0.72,0,1)]"
+            style={{ width: `calc((100% - 8px) / ${TABS.length})`, transform: `translate3d(${TABS.findIndex((t) => t.id === tab) * 100}%,0,0)` }}
+          />
+        )}
         {TABS.map((t) => {
           const active = tab === t.id
           return (
@@ -323,7 +340,6 @@ function TabBar() {
               )}
               aria-current={active ? 'page' : undefined}
             >
-              {active && !classic && <motion.span layoutId="tab-pill" className="absolute inset-0 rounded-full bg-[var(--fill)]" transition={{ type: 'spring', damping: 30, stiffness: 400 }} />}
               <t.icon size={labels ? 22 : 25} strokeWidth={active ? 2.3 : 1.9} className="relative" />
               {labels ? <span className="relative text-[10px] font-semibold leading-none">{t.label}</span> : <span className="sr-only">{t.label}</span>}
             </button>
@@ -348,6 +364,38 @@ function WorkoutLayer() {
   )
 }
 
+/**
+ * Builds the other tabs in the background after start-up, one by one in idle time and as an
+ * interruptible transition, so the first tap on a tab shows it at once instead of stalling.
+ */
+function useWarmTabs(ready: boolean): Tab[] {
+  const [warm, setWarm] = useState<Tab[]>([])
+  useEffect(() => {
+    if (!ready) return
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (h: number) => void }
+    const order: Tab[] = ['training', 'progress', 'nutrition', 'profile']
+    let i = 0
+    let handle = 0
+    let stopped = false
+    const idle = (fn: () => void) => (w.requestIdleCallback ? w.requestIdleCallback(fn, { timeout: 4000 }) : window.setTimeout(fn, 700))
+    const step = () => {
+      if (stopped) return
+      const t = order[i++]
+      if (!t) return
+      startTransition(() => setWarm((x) => (x.includes(t) ? x : [...x, t])))
+      // give the phone a breather between two tabs
+      handle = window.setTimeout(() => (handle = idle(step)), 400)
+    }
+    handle = window.setTimeout(() => (handle = idle(step)), 2000)
+    return () => {
+      stopped = true
+      clearTimeout(handle)
+      w.cancelIdleCallback?.(handle)
+    }
+  }, [ready])
+  return warm
+}
+
 export function App() {
   useApplyTheme()
   const profile = useProfile()
@@ -359,6 +407,7 @@ export function App() {
   useEffect(() => {
     if (ready) prefetchLazyParts()
   }, [ready])
+  const warm = useWarmTabs(ready)
 
   if (profile === null || plan === null)
     return (
@@ -371,8 +420,8 @@ export function App() {
   return (
     <div className="app-root page-bg overflow-hidden">
       {error && <div className="pt-safe absolute inset-x-0 top-0 z-50 bg-[var(--color-danger)] px-4 py-2 text-center text-[14px] text-white">{error}</div>}
-      {visited.map((t) => (
-        <TabStack key={t} tab={t} active={t === tab} />
+      {TABS.filter((t) => visited.includes(t.id) || warm.includes(t.id)).map(({ id }) => (
+        <TabStack key={id} tab={id} active={id === tab} />
       ))}
       <TabBar />
       <WorkoutLayer />

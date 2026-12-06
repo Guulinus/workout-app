@@ -42,6 +42,12 @@ function NumInput({ value, onChange, step = 1, label, done }: { value: number | 
   )
 }
 
+/** The workout clock: only this tiny part re-renders every second, not the whole player. */
+function Elapsed({ since }: { since: number }) {
+  const now = useNow(1000)
+  return <>{formatDuration(Math.max(0, Math.floor((now - since) / 1000)))}</>
+}
+
 function RestBar() {
   const { restUntil, restTotal, adjustRest, stopRest } = useWorkout()
   const settings = useSettings()
@@ -206,7 +212,6 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
   const catalog = useCatalog()
   const settings = useSettings()
   const w = useWorkout()
-  const now = useNow(1000)
   const [last, setLast] = useState<Record<string, SetLog[] | undefined>>({})
   const [menu, setMenu] = useState(false)
   const [info, setInfo] = useState(false)
@@ -366,7 +371,6 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
     w.discard()
   }
 
-  const elapsed = session ? Math.floor((now - session.startedAt) / 1000) : 0
   const alternatives = ex?.pattern && ex.pattern !== 'skill' && profile && catalog ? candidates(ex.pattern, profile, catalog).filter((e) => e.id !== ex.id) : []
   const lastSets = cur ? last[cur.exerciseId] : undefined
 
@@ -381,7 +385,7 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
               <button onClick={close} aria-label="Minimieren" className="press p-2 text-[color:var(--accent)]"><ChevronLeft size={26} className="-rotate-90" /></button>
               <div className="flex-1 text-center">
                 <div className="text-[13px] text-[color:var(--ink-2)]">{session?.dayName ?? 'Training'}</div>
-                <div className="num text-[17px] font-semibold leading-tight">{formatDuration(elapsed)}</div>
+                <div className="num text-[17px] font-semibold leading-tight">{session && <Elapsed since={session.startedAt} />}</div>
               </div>
               <button onClick={() => setMenu(true)} aria-label="Optionen" className="press p-2 text-[color:var(--accent)]"><MoreHorizontal size={24} /></button>
             </div>
@@ -523,7 +527,9 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
         const entry = session.exercises[cam.ei]
         const cx2 = entry ? catalog?.get(entry.exerciseId) : undefined
         if (!entry || !cx2) return null
-        const target = cx2.load === 'time' ? entry.target.seconds ?? 30 : entry.target.repMax
+        // the goal is what stands in the set you start from (what you entered), not the plan's upper range
+        const first = entry.sets[cam.si]
+        const target = cx2.load === 'time' ? first?.seconds || entry.target.seconds || 30 : first?.reps || entry.target.repMin
         // all open sets of this exercise in a row, with the rest inside the camera view
         const open = entry.sets.map((s, i) => (!s.done && i >= cam.si ? i : -1)).filter((i) => i >= 0)
         const patch = (r: { reps: number; seconds: number; formScore: number; proofId: string }) => ({ ...(cx2.load === 'time' ? { seconds: r.seconds } : { reps: r.reps }), camera: true, formScore: r.formScore, proofId: r.proofId })

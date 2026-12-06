@@ -1,9 +1,8 @@
-import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef } from 'react'
-import { useCatalog, useProfile, useSetting } from '@/app/hooks'
+import { useCatalog, useProfile, useSessions, useSetting } from '@/app/hooks'
 import { useNav } from '@/app/nav'
-import { db, getSettings, saveSettings } from '@/db/db'
+import { getSettings, saveSettings } from '@/db/db'
 import { haptic } from '@/lib/haptics'
 import { Screen, Section, cx } from '@/ui'
 import { toast } from '@/ui/feedback'
@@ -15,7 +14,7 @@ import { levelFromXp, totalXp } from './xp'
 export function useRanks() {
   const catalog = useCatalog()
   const profile = useProfile()
-  const sessions = useLiveQuery(() => db.sessions.toArray(), [])
+  const sessions = useSessions()
   return useMemo(() => (catalog && profile && sessions ? computeRanks(sessions, catalog, profile) : null), [catalog, profile, sessions])
 }
 
@@ -51,7 +50,7 @@ export function Medal({ score, size = 76 }: { score: number; size?: number }) {
 }
 
 export function useLevel() {
-  const sessions = useLiveQuery(() => db.sessions.toArray(), [])
+  const sessions = useSessions()
   return useMemo(() => levelFromXp(totalXp(sessions ?? [])), [sessions])
 }
 

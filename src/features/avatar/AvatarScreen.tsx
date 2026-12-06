@@ -1,8 +1,7 @@
-import { useLiveQuery } from 'dexie-react-hooks'
 import { Dices, Lock } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
-import { useProfile } from '@/app/hooks'
+import { useProfile, useSessions } from '@/app/hooks'
 import { db } from '@/db/db'
 import { haptic } from '@/lib/haptics'
 import { Chip, Screen, cx } from '@/ui'
@@ -81,7 +80,7 @@ function Swatches({ colors, value, onPick, label }: { colors: (string | [string,
 
 export function AvatarScreen() {
   const profile = useProfile()
-  const sessions = useLiveQuery(() => db.sessions.toArray(), [])
+  const sessions = useSessions()
   const level = sessions ? levelFromXp(totalXp(sessions)).level : 1
   const [a, setA] = useState<AvatarConfig | null>(null)
   const [tab, setTab] = useState<Tab>('body')

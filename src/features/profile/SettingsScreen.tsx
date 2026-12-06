@@ -1,4 +1,6 @@
-import { ArrowDown, ArrowUp, Database, Info, Target } from 'lucide-react'
+import { ArrowDown, ArrowUp, CheckCircle2, Database, Info, Loader2, RefreshCw, Target } from 'lucide-react'
+import { useState } from 'react'
+import { checkForUpdate, type UpdateResult } from '@/app/update'
 import { useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
 import { saveSettings } from '@/db/db'
@@ -20,6 +22,42 @@ export const TODAY_CARDS: { id: TodayCard; label: string }[] = [
   { id: 'readiness', label: 'Wie fühlst du dich?' },
 ]
 export const DEFAULT_TODAY: TodayCard[] = ['next', 'habits', 'skill', 'rank', 'rings', 'challenge']
+
+const UPDATE_TEXT: Record<UpdateState, string> = {
+  idle: 'Lädt die neueste Version und startet die App neu',
+  checking: 'Suche nach Updates …',
+  latest: 'Du hast die neueste Version',
+  updating: 'Update wird installiert, die App startet gleich neu …',
+  offline: 'Keine Verbindung. Versuch es später nochmal.',
+  unsupported: 'Updates kommen hier automatisch beim nächsten Start',
+}
+type UpdateState = 'idle' | 'checking' | UpdateResult
+
+function UpdateRow() {
+  const [state, setState] = useState<UpdateState>('idle')
+  const busy = state === 'checking' || state === 'updating'
+  const run = async () => {
+    if (busy) return
+    setState('checking')
+    // a short minimum so the check is visible and does not flicker
+    const [r] = await Promise.all([checkForUpdate(), new Promise((res) => setTimeout(res, 600))])
+    setState(r)
+  }
+  const Icon = busy ? Loader2 : state === 'latest' ? CheckCircle2 : RefreshCw
+  const color = state === 'latest' ? 'var(--color-sage)' : 'var(--accent)'
+  return (
+    <Row
+      leading={
+        <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[8px] text-white" style={{ background: color }}>
+          <Icon size={18} strokeWidth={2.2} className={busy ? "animate-spin" : undefined} />
+        </span>
+      }
+      title="Nach Updates suchen"
+      subtitle={UPDATE_TEXT[state]}
+      onClick={() => void run()}
+    />
+  )
+}
 
 function SwitchRow({ label, sub, checked, onChange }: { label: string; sub?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -102,7 +140,8 @@ export function SettingsScreen() {
       <Section>
         <Row icon={Target} iconColor="var(--color-sage)" title="Ernährungsziele und Foto-KI" chevron onClick={() => push({ name: 'nutritionGoals' })} />
         <Row icon={Database} iconColor="var(--color-sky)" title="Daten und Backup" chevron onClick={() => push({ name: 'data' })} />
-        <Row icon={Info} iconColor="var(--ink-3)" title="Version" subtitle={`Stand ${new Date(typeof __BUILD__ === "string" ? __BUILD__ : Date.now()).toLocaleString('de-CH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`} value="0.7" chevron onClick={() => push({ name: 'display' })} />
+        <Row icon={Info} iconColor="var(--ink-3)" title="Version" subtitle={`Stand ${new Date(typeof __BUILD__ === "string" ? __BUILD__ : Date.now()).toLocaleString('de-CH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`} value="0.8" chevron onClick={() => push({ name: 'display' })} />
+        <UpdateRow />
       </Section>
     </Screen>
   )

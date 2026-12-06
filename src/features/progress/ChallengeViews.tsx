@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { motion } from 'motion/react'
 import { Camera, Flag, Trophy } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useCatalog, useSettings } from '@/app/hooks'
+import { useCatalog, useSessions, useSettings } from '@/app/hooks'
 import { goTo, useNav } from '@/app/nav'
 import { db, saveSettings } from '@/db/db'
 import { CameraCounter } from '@/features/camera/LazyCamera'
@@ -27,7 +27,7 @@ export function useChallenges(): { active: ChallengeState[]; done: NonNullable<S
   const s = useSettings()
   const catalog = useCatalog()
   const t = useTargets()
-  const sessions = useLiveQuery(() => db.sessions.toArray(), [])
+  const sessions = useSessions()
   const food = useLiveQuery(() => db.foodLog.toArray(), [])
   const water = useLiveQuery(() => db.water.toArray(), [])
   const active = useMemo(() => {

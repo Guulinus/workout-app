@@ -5,11 +5,33 @@ import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { DEFAULT_SETTINGS, db } from '@/db/db'
 import { loadCatalog } from '@/lib/exercises'
-import type { Exercise, Settings } from '@/lib/types'
+import type { Exercise, Session, Settings } from '@/lib/types'
 import { setHapticsEnabled } from '@/lib/haptics'
 
 export function useProfile() {
   return useLiveQuery(() => db.profile.get('me'), [], null)
+}
+
+// ---------- workout history ----------
+// One shared query for every screen that needs all sessions (ranks, level, stats, badges …):
+// before, each of them read and copied the whole history from the database on its own.
+const useSessionsStore = create<{ list: Session[] | undefined }>(() => ({ list: undefined }))
+let watchingSessions = false
+function watchSessions() {
+  if (watchingSessions) return
+  watchingSessions = true
+  liveQuery(() => db.sessions.toArray()).subscribe({
+    next: (list) => useSessionsStore.setState({ list }),
+    error: () => {
+      watchingSessions = false
+    },
+  })
+}
+
+/** All workouts (undefined while loading). The same array for everyone until something changes. */
+export function useSessions(): Session[] | undefined {
+  watchSessions()
+  return useSessionsStore((x) => x.list)
 }
 
 // ---------- settings ----------

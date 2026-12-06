@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { bestStreak, perfectDays } from '@/features/habits/habits'
 import { Apple, Gauge, PersonStanding, Repeat, ScanLine, ArrowDownRight, ArrowUpRight, Camera, Dumbbell, Flame, Star, ChevronLeft, ChevronRight, Lock, Medal, Minus, Ruler, Trash2, Trophy } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useCatalog, useProfile, useSettings } from '@/app/hooks'
+import { useCatalog, useProfile, useSessions, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
 import { db } from '@/db/db'
 import { todayKey, uid } from '@/lib/id'
@@ -46,7 +46,7 @@ function WeightChart({ points }: { points: { date: string; kg: number }[] }) {
 const fmtDate = (t: number | string) => new Date(typeof t === 'string' ? `${t}T12:00:00` : t).toLocaleDateString('de-CH', { day: 'numeric', month: 'short' })
 
 function useAllData() {
-  const sessions = useLiveQuery(() => db.sessions.toArray(), [])
+  const sessions = useSessions()
   const food = useLiveQuery(() => db.foodLog.toArray(), [])
   const water = useLiveQuery(() => db.water.toArray(), [])
   return { sessions: sessions ?? [], food: food ?? [], water: water ?? [], ready: !!sessions && !!food && !!water }
@@ -428,7 +428,7 @@ export function BadgesScreen() {
 export function RecordsScreen() {
   const catalog = useCatalog()
   const push = useNav((s) => s.push)
-  const sessions = useLiveQuery(() => db.sessions.toArray(), [])
+  const sessions = useSessions()
   const records = useMemo(() => [...personalRecords(sessions ?? []).values()].filter((r) => r.e1rm || r.maxReps || r.maxSeconds), [sessions])
   const sorted = records.sort((a, b) => (catalog?.get(a.exerciseId)?.title ?? '').localeCompare(catalog?.get(b.exerciseId)?.title ?? '', 'de'))
   return (
