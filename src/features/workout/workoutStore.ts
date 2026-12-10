@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware'
 import { db } from '@/db/db'
 import { uid, todayKey } from '@/lib/id'
 import type { Exercise, Feedback, Plan, PlanExercise, Session, SessionExercise, SetLog, WorkoutTemplate } from '@/lib/types'
-import { adjustForDay, advancePlan, progressExercise, readinessScore } from '@/features/plan/progression'
+import { adjustForDay, advancePlan, isPlateau, progressExercise, readinessScore } from '@/features/plan/progression'
 import { isDeloadWeek, nextBlock } from '@/features/plan/generator'
 import { newRecords } from '@/features/progress/stats'
 import type { Pattern } from '@/lib/types'
@@ -119,7 +119,21 @@ export async function completeSession(session: Session, feedback: Feedback, cata
         const logged = session.exercises.find((e) => e.exerciseId === pe.exerciseId)
         const ex = catalog.get(pe.exerciseId)
         if (!logged || !ex) return pe
-        const res = progressExercise(pe, ex, logged.sets, feedback)
+        let res = progressExercise(pe, ex, logged.sets, feedback)
+        // stuck for four sessions in a row: step back 10 % and build up again (a small reset)
+        if (ex.load === 'weight' && !res.swapTo && (res.next.weightKg ?? 0) <= (pe.weightKg ?? 0)) {
+          const hist = before
+            .filter((s) => s.endedAt && !s.deload)
+            .sort((a, b) => a.startedAt - b.startedAt)
+            .map((s) => s.exercises.find((x) => x.exerciseId === pe.exerciseId)?.sets ?? [])
+            .filter((sets) => sets.some((x) => x.done))
+            .slice(-3)
+          const w = res.next.weightKg ?? pe.weightKg ?? 0
+          if (w >= 10 && isPlateau([...hist, logged.sets])) {
+            const back = Math.round((w * 0.9) / 2.5) * 2.5
+            res = { next: { ...res.next, weightKg: back }, message: `Plateau erkannt: nächstes Mal ${back.toLocaleString('de-CH')} kg und neu aufbauen, so geht es meist bald weiter` }
+          }
+        }
         if (res.message) notes.push({ exerciseId: pe.exerciseId, title: ex.title, message: res.message })
         if (res.swapTo && catalog.get(res.swapTo)) {
           const nx = catalog.get(res.swapTo)!

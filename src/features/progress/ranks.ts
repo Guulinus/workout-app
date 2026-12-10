@@ -279,7 +279,7 @@ export function nextStepScore(score: number): number {
 }
 
 /** A good exercise to rank up a group you have not trained yet (bodyweight, no equipment). */
-const STARTER: Record<RankGroup, string> = {
+export const STARTER: Record<RankGroup, string> = {
   chest: 'Pushups',
   shoulders: 'custom_pike_pushup',
   back: 'Inverted_Row',
@@ -296,31 +296,91 @@ export interface StepHint {
   next: string
 }
 
+/** Patterns that count for a muscle group. */
+export const GROUP_PATTERNS: Record<RankGroup, Pattern[]> = (() => {
+  const m = { chest: [], shoulders: [], back: [], legs: [], hips: [], arms: [] } as Record<RankGroup, Pattern[]>
+  for (const [p, g] of Object.entries(PATTERN_GROUP)) m[g!].push(p as Pattern)
+  return m
+})()
+
+export interface Requirement {
+  /** "8 × 62,5 kg", "18 Wdh. am Stück" */
+  text: string
+  reps: number
+  kg?: number
+  /** dumbbells / kettlebells are logged per hand */
+  perHand?: boolean
+}
+
+/** Can this exercise move a rank at all (do we have a standard for it)? */
+export function ranksWith(ex: Exercise): boolean {
+  if (!ex.pattern || !PATTERN_GROUP[ex.pattern]) return false
+  if (BW_MULT[ex.id] !== undefined && REPS_STD[ex.pattern]) return true
+  return ex.load === 'weight' && !!WEIGHT_STD[ex.pattern]
+}
+
+/**
+ * What one set of this exercise needs to reach a score.
+ * Weighted: the weight for `reps` repetitions. Bodyweight: reps in a row.
+ */
+export function requirement(ex: Exercise, score: number, profile: Pick<Profile, 'weightKg' | 'sex'>, reps = 8): Requirement | undefined {
+  const pattern = ex.pattern
+  if (!pattern) return undefined
+  const mult = BW_MULT[ex.id]
+  const repStd = REPS_STD[pattern]
+  if (mult !== undefined && repStd) {
+    const scaled = repStd.map((v) => Math.max(1, v * (profile.sex === 'female' ? 0.6 : 1)))
+    const need = Math.max(1, Math.ceil(valueFor(score, scaled) / mult - 1e-9))
+    return { text: `${need} Wdh. am Stück`, reps: need }
+  }
+  const std = WEIGHT_STD[pattern]
+  if (!std || ex.load !== 'weight') return undefined
+  const sexF = profile.sex === 'female' ? 0.65 : 1
+  const scaled = std.map((v) => v * equipmentFactor(ex, pattern) * sexF)
+  const e1rm = valueFor(score, scaled) * Math.max(30, profile.weightKg)
+  const r = Math.max(1, Math.min(MAX_RM_REPS, reps))
+  const small = ex.requires.includes('dumbbell') || ex.requires.includes('kettlebell')
+  // weights you can actually load: dumbbells 1 kg, kettlebells 4 kg, bars and machines 2.5 kg
+  const stepKg = ex.requires.includes('kettlebell') ? 4 : small ? 1 : 2.5
+  const kg = Math.max(stepKg, Math.ceil((r <= 1 ? e1rm : e1rm / (1 + r / 30)) / stepKg - 1e-9) * stepKg)
+  return { text: `${r} × ${kg.toLocaleString('de-CH')} kg${small ? ' pro Hand' : ''}`, reps: r, kg, perHand: small }
+}
+
+
 /**
  * What you need to do in one set to reach the next division of a group.
  * Uses your best exercise of the group, so the hint fits your training.
  */
 export function stepHint(g: GroupRank, catalog: Map<string, Exercise>, profile: Pick<Profile, 'weightKg' | 'sex'>, lastReps = 8): StepHint | undefined {
-  const target = nextStepScore(g.score)
+  // a hair above the boundary, so rounding never lands back on the current step
+  const target = nextStepScore(g.score) + 1e-6
   const next = tierOf(target).label
   const ex = catalog.get(g.bestExercise ?? STARTER[g.group])
-  if (!ex?.pattern) return undefined
-  const pattern = ex.pattern
-  const usesWeight = !!g.detail?.includes('kg')
-  if (usesWeight) {
-    const std = WEIGHT_STD[pattern]
-    if (!std) return undefined
-    const sexF = profile.sex === 'female' ? 0.65 : 1
-    const scaled = std.map((v) => v * equipmentFactor(ex, pattern) * sexF)
-    const e1rm = valueFor(target, scaled) * Math.max(30, profile.weightKg)
-    const reps = Math.max(1, Math.min(12, lastReps))
-    const kg = Math.ceil((reps <= 1 ? e1rm : e1rm / (1 + reps / 30)) / 1.25) * 1.25
-    return { exerciseId: ex.id, text: `${reps} × ${kg.toLocaleString('de-CH')} kg`, next }
+  if (!ex) return undefined
+  const r = requirement(ex, target, profile, lastReps)
+  return r && { exerciseId: ex.id, text: r.text, next }
+}
+
+/** Score where the next tier (e.g. Gold I) starts. */
+export function nextTierScore(score: number): number {
+  return Math.min(TIERS.length - 1, Math.floor(score) + 1)
+}
+
+/**
+ * The quickest way to the next overall rank: lift the weakest groups one step at a time
+ * (the overall rank is the average of all six groups).
+ */
+export function overallPath(groups: GroupRank[]): { group: RankGroup; to: number }[] {
+  const scores = new Map(groups.map((g) => [g.group, g.score]))
+  const total = () => [...scores.values()].reduce((a, b) => a + b, 0) / groups.length
+  const goal = step(total()) + 1
+  const steps = new Map<RankGroup, number>()
+  for (let i = 0; i < 24 && step(total()) < goal; i++) {
+    const [g, sc] = [...scores.entries()].sort((a, b) => a[1] - b[1])[0]
+    if (sc >= TIERS.length - 1) break
+    const to = nextStepScore(sc)
+    scores.set(g, to + 1e-6)
+    steps.set(g, to)
   }
-  const mult = BW_MULT[ex.id]
-  const std = REPS_STD[pattern]
-  if (mult === undefined || !std) return undefined
-  const scaled = std.map((v) => Math.max(1, v * (profile.sex === 'female' ? 0.6 : 1)))
-  const reps = Math.ceil(valueFor(target, scaled) / mult - 1e-9)
-  return { exerciseId: ex.id, text: `${reps} Wdh. am Stück`, next }
+  return [...steps.entries()].map(([group, to]) => ({ group, to }))
 }

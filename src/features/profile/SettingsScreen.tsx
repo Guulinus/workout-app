@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, CheckCircle2, Database, Info, Loader2, RefreshCw, Target } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bell, CheckCircle2, Database, Info, Loader2, RefreshCw, Target } from 'lucide-react'
 import { useState } from 'react'
 import { checkForUpdate, type UpdateResult } from '@/app/update'
 import { useSettings } from '@/app/hooks'
@@ -21,7 +21,7 @@ export const TODAY_CARDS: { id: TodayCard; label: string }[] = [
   { id: 'habits', label: 'Gewohnheiten' },
   { id: 'readiness', label: 'Wie fühlst du dich?' },
 ]
-export const DEFAULT_TODAY: TodayCard[] = ['next', 'habits', 'skill', 'rank', 'rings', 'challenge']
+export const DEFAULT_TODAY: TodayCard[] = ['next', 'nutrition', 'habits', 'skill', 'rank', 'rings', 'challenge']
 
 const UPDATE_TEXT: Record<UpdateState, string> = {
   idle: 'Lädt die neueste Version und startet die App neu',
@@ -138,6 +138,7 @@ export function SettingsScreen() {
       </Section>
 
       <Section>
+        <Row icon={Bell} iconColor="var(--color-danger)" title="Benachrichtigungen" chevron onClick={() => push({ name: 'notify' })} />
         <Row icon={Target} iconColor="var(--color-sage)" title="Ernährungsziele und Foto-KI" chevron onClick={() => push({ name: 'nutritionGoals' })} />
         <Row icon={Database} iconColor="var(--color-sky)" title="Daten und Backup" chevron onClick={() => push({ name: 'data' })} />
         <Row icon={Info} iconColor="var(--ink-3)" title="Version" subtitle={`Stand ${new Date(typeof __BUILD__ === "string" ? __BUILD__ : Date.now()).toLocaleString('de-CH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`} value="0.8" chevron onClick={() => push({ name: 'display' })} />

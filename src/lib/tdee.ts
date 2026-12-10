@@ -50,12 +50,21 @@ export interface MacroTargets {
   fat: number
 }
 
-export function macroTargets(p: Profile): MacroTargets {
-  const kcal = Math.round((tdee(p) * GOAL_FACTOR[p.goal]) / 10) * 10
+/** Calories for your goal from a daily expenditure (more for muscle, less for fat loss). */
+export function goalKcal(expenditure: number, goal: Goal): number {
+  return Math.round((expenditure * GOAL_FACTOR[goal]) / 10) * 10
+}
+
+/** Protein from body weight and goal, fat about a quarter, the rest carbohydrates. */
+export function macrosFor(kcal: number, p: Pick<Profile, 'weightKg' | 'goal'>): MacroTargets {
   const protein = Math.round(p.weightKg * PROTEIN_PER_KG[p.goal])
-  const fat = Math.round((kcal * 0.27) / 9)
+  const fat = Math.max(Math.round(p.weightKg * 0.6), Math.round((kcal * 0.27) / 9))
   const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4))
   return { kcal, protein, carbs, fat }
+}
+
+export function macroTargets(p: Profile): MacroTargets {
+  return macrosFor(goalKcal(tdee(p), p.goal), p)
 }
 
 export function bmi(p: Pick<Profile, 'weightKg' | 'heightCm'>): number {

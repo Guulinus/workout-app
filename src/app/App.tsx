@@ -7,6 +7,7 @@ import { Apple, Dumbbell, LineChart, Sun, UserRound, type LucideIcon } from 'luc
 import { useActivePlan, useApplyTheme, useCatalogStore, useProfile, useSetting } from './hooks'
 import { useNav, type Entry, type Route, type Tab } from './nav'
 import { lazyPart, prefetchLazyParts } from './lazy'
+import { NotifySync } from './NotifySync'
 import { Onboarding } from '@/features/onboarding/Onboarding'
 import { TodayScreen } from '@/features/today/TodayScreen'
 import { HistoryScreen, PickExerciseScreen, PlanDayScreen, PlanSettingsScreen, SessionScreen, ToolsScreen, TrainingScreen } from '@/features/training/TrainingScreens'
@@ -16,8 +17,8 @@ import { WorkoutPlayer } from '@/features/workout/WorkoutPlayer'
 import { BadgesScreen, PhotosScreen, ProgressScreen, RecordsScreen } from '@/features/progress/ProgressScreen'
 import { TimerScreen } from '@/features/training/TimerScreen'
 import { SettingsScreen } from '@/features/profile/SettingsScreen'
-import { RankSync, RanksScreen } from '@/features/progress/RankViews'
-import { AddFoodScreen, FoodScreen, NutritionGoalsScreen, NutritionScreen } from '@/features/nutrition/NutritionScreens'
+import { RankGroupScreen, RankSync, RanksScreen } from '@/features/progress/RankViews'
+import { AddFoodScreen, FoodScreen, NutritionGoalsScreen, NutritionScreen, TargetsSync } from '@/features/nutrition/NutritionScreens'
 import { AppearanceScreen, DataScreen, DisplayInfoScreen, EditProfileScreen, EquipmentScreen, ProfileScreen, TrainingSettingsScreen } from '@/features/profile/ProfileScreens'
 import { useWorkout } from '@/features/workout/workoutStore'
 import { haptic } from '@/lib/haptics'
@@ -26,6 +27,7 @@ import { ErrorBoundary, Toasts } from '@/ui/feedback'
 
 // rarely opened screens: loaded on demand, prefetched in idle time after start-up
 const mealPlan = () => import('@/features/mealplan/MealPlanScreens')
+const NotifyScreen = lazyPart(() => import('@/features/profile/NotifyScreen'), 'NotifyScreen')
 const PhysiqueScreen = lazyPart(() => import('@/features/assess/PhysiqueScreen'), 'PhysiqueScreen')
 const PostureScreen = lazyPart(() => import('@/features/assess/PostureScreen'), 'PostureScreen')
 const StrengthTestScreen = lazyPart(() => import('@/features/assess/StrengthTestScreen'), 'StrengthTestScreen')
@@ -137,6 +139,10 @@ const RouteView = memo(function RouteView({ route, tab }: { route: Route; tab: T
       return <SettingsScreen />
     case 'ranks':
       return <RanksScreen />
+    case 'notify':
+      return <NotifyScreen />
+    case 'rankGroup':
+      return <RankGroupScreen group={route.group} />
   }
 })
 
@@ -428,6 +434,8 @@ export function App() {
       <Toasts />
       <HabitAutoSync />
       <RankSync />
+      <TargetsSync />
+      <NotifySync />
     </div>
   )
 }

@@ -137,6 +137,17 @@ export interface Plan {
   /** index of the next day to train */
   nextDay: number
   active: 1 | 0
+  /** profile settings the plan was made for (to notice when they changed) */
+  basis?: PlanBasis
+}
+
+export interface PlanBasis {
+  goal: Goal
+  days: number
+  minutes: number
+  equipment: string
+  limitations: string
+  experience: Experience
 }
 
 // ---------- Sessions ----------
@@ -290,10 +301,32 @@ export interface Settings {
   challengesDone?: { id: string; date: string }[]
   /** manual day type per date (YYYY-MM-DD) */
   dayKinds?: Record<string, DayKind>
+  /** push reminders (see app/notify.ts) */
+  notify?: NotifyPrefs
+  /** 'auto' (default): targets follow your profile and what you really burn; 'manual': yours */
+  targetsMode?: 'auto' | 'manual'
+  /** last check of the nutrition coach */
+  coach?: { date: string; expenditure: number; formula: number; source: 'formula' | 'mixed' | 'data'; loggedDays: number; avgIntake?: number; trendPerWeek?: number }
   kcalTarget?: number
   proteinTarget?: number
   carbsTarget?: number
   fatTarget?: number
+}
+
+export interface NotifyPrefs {
+  on: boolean
+  training: boolean
+  /** weekdays, 0 = Monday */
+  days: number[]
+  /** minutes after midnight */
+  time: number
+  streak: boolean
+  ranks: boolean
+  food: boolean
+  foodTime: number
+  water: boolean
+  rest: boolean
+  weekly: boolean
 }
 
 // ---------- Body ----------

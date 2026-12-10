@@ -1,13 +1,14 @@
 import { buildSkillSession, skillById } from '@/features/skills/skillLogic'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeftRight, BookmarkPlus, Camera, Check, ChevronLeft, ChevronRight, Info, Link2, MoreHorizontal, Pause, PenLine, Play, Plus, ShieldCheck, SkipForward, Trash2, Unlink, X } from 'lucide-react'
+import { ArrowLeftRight, BookmarkPlus, Camera, Check, ChevronLeft, Flame, ChevronRight, Info, Link2, MoreHorizontal, Pause, PenLine, Play, Plus, ShieldCheck, SkipForward, Trash2, Unlink, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useActivePlan, useCatalog, useNow, useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
-import type { Exercise, Feedback, SetLog } from '@/lib/types'
+import type { Exercise, Feedback, Session, SetLog } from '@/lib/types'
 import { toast, undoable } from '@/ui/feedback'
 import { beep, formatDuration, keepAwake, speak, unlockAudio } from '@/lib/device'
 import { candidates } from '@/features/plan/generator'
+import { warmupSets } from '@/features/plan/progression'
 import { ExerciseImage } from '@/features/exercises/ExerciseImage'
 import { ExerciseRow, LibraryScreen } from '@/features/exercises/LibraryScreen'
 import { platesFor, targetLabel } from '@/features/training/TrainingScreens'
@@ -440,6 +441,7 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
                       Letztes Mal: {lastSets.map((s) => (s.seconds ? `${s.seconds}s` : s.weightKg ? `${s.reps}×${s.weightKg}` : s.reps)).join(', ')}
                     </p>
                   )}
+                  {session && catalog && <WarmupHint ex={ex} entryIndex={w.current} session={session} catalog={catalog} />}
 
                   <label className="mx-4 mt-3 flex items-center gap-2 rounded-[12px] bg-[var(--fill)] px-3 focus-within:ring-2 focus-within:ring-[var(--accent)]">
                     <PenLine size={16} className="shrink-0 text-[color:var(--ink-3)]" />
@@ -664,6 +666,27 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
           />
         </div>
       )}
+    </div>
+  )
+}
+
+/** Warm-up sets before the first two heavy compound lifts, until the first work set is done. */
+function WarmupHint({ ex, entryIndex, session, catalog }: { ex: Exercise; entryIndex: number; session: Session; catalog: Map<string, Exercise> }) {
+  const cur = session.exercises[entryIndex]
+  const heavy = session.exercises
+    .map((e, i) => ({ i, x: catalog.get(e.exerciseId) }))
+    .filter(({ x }) => x?.load === 'weight' && x.mechanic === 'compound')
+    .slice(0, 2)
+    .some(({ i }) => i === entryIndex)
+  if (!heavy || cur.sets.some((s) => s.done) || session.deload) return null
+  const work = Math.max(...cur.sets.map((s) => s.weightKg ?? 0))
+  const barbell = ex.requires.includes('barbell')
+  const sets = warmupSets(work, barbell, barbell ? 2.5 : ex.requires.includes('dumbbell') ? 1 : 2.5)
+  if (!sets.length) return null
+  return (
+    <div className="num mx-5 mt-2 flex items-center gap-1.5 text-[14px] text-[color:var(--ink-2)]">
+      <Flame size={15} className="shrink-0 text-[color:var(--color-ember)]" />
+      <span>Aufwärmen: {sets.map((x) => `${x.reps}×${x.kg.toLocaleString('de-CH')}`).join(', ')}</span>
     </div>
   )
 }

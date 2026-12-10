@@ -206,7 +206,7 @@ export function TodayScreen() {
   // show new cards once to people who customised their cards before they existed
   useEffect(() => {
     const v = settings.cardsVersion ?? 1
-    if (!settings.todayCards || v >= 3) return
+    if (!settings.todayCards || v >= 4) return
     const add = (list: TodayCard[], c: TodayCard) => {
       const rest = list.filter((x) => x !== c)
       const at = rest.indexOf('next') + 1
@@ -214,8 +214,9 @@ export function TodayScreen() {
     }
     let list = settings.todayCards
     if (v < 2) list = add(list, 'skill')
-    list = add(list, 'habits')
-    void saveSettings({ todayCards: list, cardsVersion: 3 })
+    if (v < 3) list = add(list, 'habits')
+    if (!list.includes('nutrition')) list = add(list, 'nutrition')
+    void saveSettings({ todayCards: list, cardsVersion: 4 })
   }, [settings.todayCards, settings.cardsVersion])
   return (
     <Screen title={profile?.name ? `${greeting}, ${profile.name}` : greeting} right={<span className="flex items-center gap-2"><span className="flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--color-ember)_16%,transparent)] px-2.5 py-1 text-[15px] font-bold text-[color:var(--color-ember)]" aria-label={`Serie: ${streak} Wochen`}><Flame size={17} className={streak > 0 ? "fill-current" : ""} /><span className="num">{streak}</span></span>{profile && <button onClick={() => { useNav.getState().setTab('profile'); useNav.getState().push({ name: 'avatar' }) }} aria-label="Avatar gestalten" className="press rounded-full"><Avatar config={avatarOf(profile)} size={34} /></button>}</span>}>
@@ -248,6 +249,20 @@ function NutritionMini() {
           </div>
         ))}
       </div>
+      <div className="mt-3 grid grid-cols-2 gap-4 border-t border-[color:var(--line)] pt-3">
+        {([['Kohlenhydrate', food.carbs, t.carbs, 'var(--color-sky)'], ['Fett', food.fat, t.fat, 'var(--color-sun)']] as const).map(([l, v, max, c]) => (
+          <div key={l}>
+            <div className="flex items-baseline justify-between text-[12px]">
+              <span className="text-[color:var(--ink-3)]">{l}</span>
+              <span className="num font-semibold">{Math.round(v)}<span className="font-normal text-[color:var(--ink-3)]">/{max} g</span></span>
+            </div>
+            <div className="mt-1 h-1 overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${c} 18%, transparent)` }}><div className="h-full rounded-full" style={{ width: pct(v, max), background: c }} /></div>
+          </div>
+        ))}
+      </div>
+      {t.kcal - food.kcal > 0 && food.protein < t.protein && (
+        <p className="mt-3 text-[13px] text-[color:var(--ink-2)]">Noch {Math.round(t.kcal - food.kcal)} kcal und {Math.round(t.protein - food.protein)} g Protein offen.</p>
+      )}
     </section>
   )
 }

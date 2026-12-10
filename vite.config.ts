@@ -39,6 +39,8 @@ export default defineConfig({
         // a new version takes over right away; the page reloads only while hidden (see main.tsx)
         skipWaiting: true,
         clientsClaim: true,
+        // push messages (reminders) are handled in their own small file
+        importScripts: ['push-sw.js'],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,json}'],
         globIgnores: ['exercises/**', 'mediapipe/**', 'models/**', 'ort/**', 'zxing/**'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,

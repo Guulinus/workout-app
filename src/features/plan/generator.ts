@@ -1,5 +1,6 @@
 import { hasEquipment, isAllowed } from '@/lib/exercises'
-import type { Exercise, Goal, Limitation, Pattern, Plan, PlanDay, PlanExercise, Profile, Split } from '@/lib/types'
+import type { Exercise, Goal, Limitation, Pattern, Plan, PlanBasis, PlanDay, PlanExercise, Profile, Session, Split } from '@/lib/types'
+import { oneRepMax } from './progression'
 import { uid } from '@/lib/id'
 
 // ---------- Templates ----------
@@ -86,7 +87,7 @@ export function blockLengthFor(profile: Profile): number {
 }
 
 /** Candidates for a pattern, best first. Deterministic. */
-export function candidates(pattern: Pattern, profile: Profile, catalog: Map<string, Exercise>): Exercise[] {
+export function candidates(pattern: Pattern, profile: Profile, catalog: Map<string, Exercise>, known?: Map<string, number>): Exercise[] {
   const lim = effectiveLimitations(profile)
   const list = [...catalog.values()].filter(
     (e) => e.curated && e.pattern === pattern && hasEquipment(e, profile.equipment) && isAllowed(e, lim),
@@ -96,6 +97,8 @@ export function candidates(pattern: Pattern, profile: Profile, catalog: Map<stri
     let s = 0
     if (e.core) s += 3
     if (preferWeight && e.load === 'weight') s += 2
+    // exercises you already do (and know your weights for) come first
+    if (known?.has(e.id)) s += 2.5
     if (e.requires.includes('machine') && !profile.equipment.includes('machine')) s -= 5
     // prefer free weights over machines slightly
     if (e.requires.includes('machine') || e.requires.includes('cable')) s -= 0.5
@@ -154,6 +157,148 @@ export function startingWeight(ex: Exercise, pattern: Pattern, profile: Profile)
 export interface GenerateOptions {
   block?: number
   now?: number
+  /** your best recent estimated max per exercise (kg), see bestLifts() */
+  history?: Map<string, number>
+}
+
+/** What the plan depends on: when one of these changes, the plan should be made again. */
+export function planBasis(p: Profile): PlanBasis {
+  return { goal: p.goal, days: p.daysPerWeek, minutes: p.minutesPerSession, equipment: [...p.equipment].sort().join(','), limitations: [...p.limitations].sort().join(','), experience: p.experience }
+}
+
+/** Human readable list of what changed since the plan was made (empty = still fits). */
+export function basisChanges(plan: Plan, p: Profile): string[] {
+  const b = plan.basis
+  const now = planBasis(p)
+  if (!b) return plan.days.length !== p.daysPerWeek ? ['Tage pro Woche'] : []
+  const out: string[] = []
+  if (b.goal !== now.goal) out.push('Ziel')
+  if (b.days !== now.days) out.push('Tage pro Woche')
+  if (b.minutes !== now.minutes) out.push('Trainingsdauer')
+  if (b.equipment !== now.equipment) out.push('Equipment')
+  if (b.limitations !== now.limitations) out.push('Beschwerden')
+  if (b.experience !== now.experience) out.push('Erfahrung')
+  return out
+}
+
+/**
+ * Your best estimated one-rep max per exercise over the last 12 weeks,
+ * so a new plan starts with weights that fit you instead of a formula.
+ */
+export function bestLifts(sessions: Session[], now = Date.now()): Map<string, number> {
+  const m = new Map<string, number>()
+  const from = now - 84 * 86_400_000
+  for (const s of sessions) {
+    if (!s.endedAt || s.startedAt < from) continue
+    for (const e of s.exercises) {
+      for (const set of e.sets) {
+        if (!set.done || !set.weightKg || set.reps < 1) continue
+        const rm = oneRepMax(set.weightKg, Math.min(12, set.reps))
+        if (rm > (m.get(e.exerciseId) ?? 0)) m.set(e.exerciseId, rm)
+      }
+    }
+  }
+  return m
+}
+
+function equipmentStep(ex: Exercise): number {
+  if (ex.requires.includes('barbell') || ex.requires.includes('ezbar')) return 2.5
+  if (ex.requires.includes('kettlebell')) return 4
+  if (ex.requires.includes('dumbbell')) return 1
+  return 2.5
+}
+
+/** Working weight for the top of the rep range with one or two reps in reserve. */
+export function weightFromMax(e1rm: number, repMax: number, ex: Exercise): number {
+  const step = equipmentStep(ex)
+  return Math.max(step, Math.floor(e1rm / (1 + (repMax + 1) / 30) / step) * step)
+}
+
+/**
+ * An extra exercise that is another day's main lift (e.g. deadlifts as an extra on day A and
+ * as the main lift on day B) is swapped for a different one of the same pattern.
+ */
+function dedupeAccessories(days: PlanDay[], profile: Profile, catalog: Map<string, Exercise>, history?: Map<string, number>): PlanDay[] {
+  const mains = new Set(days.flatMap((d) => d.exercises.slice(0, 2).map((e) => e.exerciseId)))
+  return days.map((d) => {
+    const inDay = new Set(d.exercises.map((e) => e.exerciseId))
+    return {
+      ...d,
+      exercises: d.exercises.map((e, i) => {
+        if (i < 2 || !mains.has(e.exerciseId) || !e.pattern) return e
+        const alt = candidates(e.pattern, profile, catalog, history).find((x) => !mains.has(x.id) && !inDay.has(x.id) && x.load === catalog.get(e.exerciseId)?.load)
+        if (!alt) return e
+        inDay.add(alt.id)
+        const rm = history?.get(alt.id)
+        const weightKg = alt.load === 'weight' ? (rm ? weightFromMax(rm, e.repMax, alt) : startingWeight(alt, e.pattern, profile)) : undefined
+        return { ...e, exerciseId: alt.id, weightKg }
+      }),
+    }
+  })
+}
+
+// ---------- weekly volume ----------
+export type VolumeGroup = 'chest' | 'back' | 'shoulders' | 'legs' | 'hips' | 'arms' | 'core' | 'calves'
+export const VOLUME_DE: Record<VolumeGroup, string> = { chest: 'Brust', back: 'Rücken', shoulders: 'Schultern', legs: 'Beine', hips: 'Po und Beinbeuger', arms: 'Arme', core: 'Rumpf', calves: 'Waden' }
+const VOLUME_OF: Partial<Record<Pattern, VolumeGroup>> = {
+  push_h: 'chest', chest_iso: 'chest', push_v: 'shoulders', shoulders: 'shoulders', pull_h: 'back', pull_v: 'back',
+  squat: 'legs', lunge: 'legs', legs_iso: 'legs', hinge: 'hips', biceps: 'arms', triceps: 'arms', core: 'core', calves: 'calves',
+}
+const BIG: VolumeGroup[] = ['chest', 'back', 'shoulders', 'legs', 'hips']
+
+/** Hard sets per muscle group and week that build muscle without wearing you out. */
+export function volumeRange(goal: Goal, experience: Profile['experience']): { min: number; max: number } {
+  const lvl = { beginner: 0, intermediate: 1, advanced: 2 }[experience]
+  const min = { muscle: [8, 10, 12], strength: [6, 8, 10], fatloss: [6, 8, 9], fitness: [4, 6, 8], endurance: [4, 5, 6] }[goal][lvl]
+  return { min, max: Math.min(22, min + 8) }
+}
+
+export function volumeGroupOf(pattern?: Pattern): VolumeGroup | undefined {
+  return pattern ? VOLUME_OF[pattern] : undefined
+}
+
+/** Sets per muscle group in one week of the plan. */
+export function weeklyVolume(plan: Pick<Plan, 'days'>): Record<VolumeGroup, number> {
+  const v: Record<VolumeGroup, number> = { chest: 0, back: 0, shoulders: 0, legs: 0, hips: 0, arms: 0, core: 0, calves: 0 }
+  for (const d of plan.days) for (const e of d.exercises) {
+    const g = volumeGroupOf(e.pattern)
+    if (g) v[g] += e.sets
+  }
+  return v
+}
+
+/**
+ * Evens out the week: muscle groups with too few sets get extra sets (as far as the
+ * session length allows), groups with far too many lose accessory sets.
+ */
+export function balanceVolume(days: PlanDay[], profile: Profile): PlanDay[] {
+  const { min, max } = volumeRange(profile.goal, profile.experience)
+  const budget = Math.max(9, Math.floor(profile.minutesPerSession / 2.7))
+  const out = days.map((d) => ({ ...d, exercises: d.exercises.map((e) => ({ ...e })) }))
+  const daySets = (d: PlanDay) => d.exercises.reduce((a, e) => a + e.sets, 0)
+  const full = new Set<VolumeGroup>()
+  for (let round = 0; round < 60; round++) {
+    const vol = weeklyVolume({ days: out })
+    const low = BIG.filter((g) => !full.has(g) && vol[g] > 0 && vol[g] < min).sort((a, b) => vol[a] - vol[b])[0]
+    if (!low) break
+    // add a set to the exercise of that group with the fewest sets, on a day with room
+    const cands = out.flatMap((d) => d.exercises.map((e, i) => ({ d, e, i }))).filter(({ d, e }) => volumeGroupOf(e.pattern) === low && !e.seconds && e.sets < (e.pattern && ['squat', 'hinge'].includes(e.pattern) ? 5 : 4) && daySets(d) < budget)
+    const pick = cands.sort((a, b) => a.e.sets - b.e.sets || b.i - a.i)[0]
+    if (!pick) {
+      full.add(low) // no room left for this group: go on with the others
+      continue
+    }
+    pick.e.sets += 1
+  }
+  for (const g of BIG) {
+    let guard = 0
+    while (weeklyVolume({ days: out })[g] > max && guard++ < 20) {
+      const acc = out.flatMap((d) => d.exercises.filter((e, i) => i >= 2 && volumeGroupOf(e.pattern) === g && e.sets > 2)).sort((a, b) => b.sets - a.sets)[0]
+      if (!acc) break
+      acc.sets -= 1
+    }
+  }
+  return out
 }
 
 export function generatePlan(profile: Profile, catalog: Map<string, Exercise>, opts: GenerateOptions = {}): Plan {
@@ -161,6 +306,7 @@ export function generatePlan(profile: Profile, catalog: Map<string, Exercise>, o
   const count = exerciseCount(profile.minutesPerSession)
   const dose = DOSES[profile.goal]
   const older = age(profile) >= 50
+  const week = new Set<string>()
   const days: PlanDay[] = templatesFor(profile.daysPerWeek).map(({ t, variant }) => {
     const used = new Set<string>()
     const exercises: PlanExercise[] = []
@@ -173,7 +319,12 @@ export function generatePlan(profile: Profile, catalog: Map<string, Exercise>, o
       let chosen: Exercise | undefined
       let chosenPattern: Pattern = slot
       for (const p of patterns) {
-        const list = candidates(p, profile, catalog).filter((e) => !used.has(e.id))
+        let list = candidates(p, profile, catalog, opts.history).filter((e) => !used.has(e.id))
+        // accessories: something not already in this week's plan, if there is a choice
+        if (!isMain) {
+          const fresh = list.filter((e) => !week.has(e.id))
+          if (fresh.length) list = fresh
+        }
         if (list.length === 0) continue
         const hasWeighted = list.some((e) => e.load === 'weight')
         if (!hasWeighted) {
@@ -190,6 +341,7 @@ export function generatePlan(profile: Profile, catalog: Map<string, Exercise>, o
       }
       if (!chosen) return
       used.add(chosen.id)
+      week.add(chosen.id)
       const d = isMain ? dose.main : dose.acc
       let sets = d.sets
       if (profile.experience === 'beginner' && !isMain) sets = Math.max(2, sets - 1)
@@ -207,7 +359,11 @@ export function generatePlan(profile: Profile, catalog: Map<string, Exercise>, o
         restSec: d.rest + (older ? 30 : 0),
         pattern: chosenPattern,
       }
-      if (chosen.load === 'weight') pe.weightKg = startingWeight(chosen, chosenPattern, profile)
+      if (chosen.load === 'weight') {
+        const rm = opts.history?.get(chosen.id)
+        pe.weightKg = rm ? weightFromMax(rm, repMax, chosen) : startingWeight(chosen, chosenPattern, profile)
+        if (pe.weightKg && chosen.requires.includes('dumbbell') && profile.maxDumbbellKg && !profile.equipment.includes('machine')) pe.weightKg = Math.min(pe.weightKg, profile.maxDumbbellKg)
+      }
       if (chosen.load === 'time') {
         pe.seconds = { beginner: 20, intermediate: 30, advanced: 45 }[profile.experience]
         pe.repMin = 1
@@ -219,13 +375,14 @@ export function generatePlan(profile: Profile, catalog: Map<string, Exercise>, o
   })
 
   return {
+    basis: planBasis(profile),
     id: uid(),
     createdAt: opts.now ?? Date.now(),
     split: chooseSplit(profile.daysPerWeek),
     block,
     week: 1,
     blockLength: blockLengthFor(profile),
-    days,
+    days: balanceVolume(dedupeAccessories(days, profile, catalog, opts.history), profile),
     nextDay: 0,
     active: 1,
   }
@@ -235,8 +392,8 @@ export function generatePlan(profile: Profile, catalog: Map<string, Exercise>, o
  * Start a new training block: core lifts stay, accessories rotate.
  * Weights of exercises that stay are carried over.
  */
-export function nextBlock(old: Plan, profile: Profile, catalog: Map<string, Exercise>): Plan {
-  const fresh = generatePlan(profile, catalog, { block: old.block + 1 })
+export function nextBlock(old: Plan, profile: Profile, catalog: Map<string, Exercise>, history?: Map<string, number>): Plan {
+  const fresh = generatePlan(profile, catalog, { block: old.block + 1, history })
   const weights = new Map<string, PlanExercise>()
   old.days.forEach((d) => d.exercises.forEach((e) => weights.set(e.exerciseId, e)))
   fresh.days.forEach((d, di) =>

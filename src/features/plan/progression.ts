@@ -109,3 +109,33 @@ export function oneRepMax(weight: number, reps: number): number {
   if (reps <= 1) return weight
   return Math.round(weight * (1 + reps / 30) * 10) / 10
 }
+
+/**
+ * Stuck on an exercise? True when the best set of the last four sessions did not beat
+ * the one four sessions ago. `history` = done sets per session, oldest first.
+ */
+export function isPlateau(history: SetLog[][]): boolean {
+  const best = history
+    .map((sets) => Math.max(0, ...sets.filter((s) => s.done && s.weightKg).map((s) => oneRepMax(s.weightKg!, Math.min(12, s.reps)))))
+    .filter((v) => v > 0)
+  if (best.length < 4) return false
+  const last = best.slice(-4)
+  // only when you kept trying the same load (not right after stepping back)
+  const top = history.slice(-4).map((sets) => Math.max(0, ...sets.filter((s) => s.done).map((s) => s.weightKg ?? 0)))
+  if (top.some((w) => w < top[0] * 0.97)) return false
+  return Math.max(...last.slice(1)) <= last[0] * 1.005
+}
+
+/**
+ * Warm-up sets before the first heavy lift, e.g. 10 × bar, 5 × 50 %, 3 × 70 %, 1 × 85 %.
+ * Light weights (under 30 kg) need none, the first working set is warm-up enough.
+ */
+export function warmupSets(workKg: number, barbell: boolean, step = 2.5): { reps: number; kg: number }[] {
+  if (!workKg || workKg < 30) return []
+  const r = (kg: number) => Math.max(barbell ? 20 : step, Math.round(kg / step) * step)
+  const plan = barbell
+    ? [{ reps: 10, kg: 20 }, { reps: 5, kg: r(workKg * 0.5) }, { reps: 3, kg: r(workKg * 0.7) }, { reps: 1, kg: r(workKg * 0.85) }]
+    : [{ reps: 8, kg: r(workKg * 0.5) }, { reps: 4, kg: r(workKg * 0.75) }]
+  // drop steps that are not lighter than the next one
+  return plan.filter((s, i, a) => s.kg < workKg && (i === 0 || s.kg > a[i - 1].kg))
+}

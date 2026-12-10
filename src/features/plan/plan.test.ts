@@ -134,3 +134,62 @@ describe('nutrition targets', () => {
     expect(m.protein * 4 + m.carbs * 4 + m.fat * 9).toBeGreaterThan(m.kcal - 20)
   })
 })
+
+import { balanceVolume, basisChanges, bestLifts, planBasis, volumeRange, weeklyVolume, weightFromMax } from './generator'
+import { isPlateau, warmupSets } from './progression'
+
+describe('smarter plans', () => {
+  const gym = { ...base, equipment: ['bodyweight', 'dumbbell', 'barbell', 'bench', 'pullupbar', 'cable', 'machine'] as Profile['equipment'], minutesPerSession: 60 }
+  it('gives every big muscle group enough weekly sets', () => {
+    for (const days of [2, 3, 4, 5]) {
+      const plan = generatePlan({ ...gym, daysPerWeek: days }, catalog)
+      const v = weeklyVolume(plan)
+      const { min, max } = volumeRange('muscle', 'intermediate')
+      for (const g of ['chest', 'back', 'legs'] as const) {
+        expect(v[g]).toBeGreaterThanOrEqual(days === 2 ? min - 4 : min - 1)
+        expect(v[g]).toBeLessThanOrEqual(max)
+      }
+    }
+  })
+  it('never makes a session longer than the time you have', () => {
+    const p = { ...gym, minutesPerSession: 45 }
+    const plan = generatePlan(p, catalog)
+    for (const d of plan.days) expect(d.exercises.reduce((a, e) => a + e.sets, 0)).toBeLessThanOrEqual(Math.max(9, Math.floor(45 / 2.7)))
+    expect(balanceVolume(plan.days, p)).toHaveLength(plan.days.length)
+  })
+  it('starts with weights from your history', () => {
+    const first = generatePlan(gym, catalog)
+    const main = first.days[0].exercises[0]
+    const ex = catalog.get(main.exerciseId)!
+    if (ex.load !== 'weight') return
+    const history = new Map([[main.exerciseId, 120]])
+    const plan = generatePlan(gym, catalog, { history })
+    expect(plan.days[0].exercises[0].weightKg).toBe(weightFromMax(120, main.repMax, ex))
+    expect(weightFromMax(120, 10, ex)).toBeLessThan(120 / (1 + 10 / 30) + 0.01)
+  })
+  it('reads your best lifts from finished sessions', () => {
+    const now = Date.now()
+    const m = bestLifts([{ id: 'a', dayName: 'A', startedAt: now - 1000, endedAt: now, exercises: [{ exerciseId: 'X', target: { exerciseId: 'X', sets: 1, repMin: 5, repMax: 5, restSec: 60 }, sets: [{ reps: 5, weightKg: 100, done: true }, { reps: 5, weightKg: 200, done: false }] }] }], now)
+    expect(m.get('X')).toBeCloseTo(116.7, 1)
+  })
+  it('notices when the profile no longer matches the plan', () => {
+    const plan = generatePlan(gym, catalog)
+    expect(basisChanges(plan, gym)).toEqual([])
+    expect(basisChanges(plan, { ...gym, goal: 'strength', daysPerWeek: 4 })).toEqual(['Ziel', 'Tage pro Woche'])
+    expect(planBasis(gym).equipment).toContain('barbell')
+  })
+  it('detects a plateau only when you keep trying the same weight', () => {
+    const s = (kg: number, reps: number): SetLog[] => [{ reps, weightKg: kg, done: true }]
+    expect(isPlateau([s(80, 6), s(80, 6), s(80, 5), s(80, 6)])).toBe(true)
+    expect(isPlateau([s(80, 6), s(80, 7), s(80, 6), s(80, 6)])).toBe(false)
+    expect(isPlateau([s(80, 6), s(72.5, 6), s(72.5, 7), s(75, 6)])).toBe(false)
+    expect(isPlateau([s(80, 6), s(80, 6)])).toBe(false)
+  })
+  it('suggests rising warm-up sets below the work weight', () => {
+    const w = warmupSets(100, true)
+    expect(w[0]).toEqual({ reps: 10, kg: 20 })
+    for (let i = 1; i < w.length; i++) expect(w[i].kg).toBeGreaterThan(w[i - 1].kg)
+    expect(w.every((x) => x.kg < 100)).toBe(true)
+    expect(warmupSets(20, true)).toEqual([])
+  })
+})

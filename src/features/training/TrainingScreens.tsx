@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useActivePlan, useCatalog, useProfile, useSetting } from '@/app/hooks'
 import { useNav } from '@/app/nav'
 import { db, getSettings, saveSettings } from '@/db/db'
-import type { Exercise, Plan, PlanExercise, Session, WorkoutTemplate } from '@/lib/types'
-import { candidates, generatePlan, isDeloadWeek, nextBlock } from '@/features/plan/generator'
+import type { Exercise, Plan, PlanExercise, Profile, Session, WorkoutTemplate } from '@/lib/types'
+import { VOLUME_DE, basisChanges, bestLifts, candidates, generatePlan, isDeloadWeek, nextBlock, volumeRange, weeklyVolume, type VolumeGroup } from '@/features/plan/generator'
 import { oneRepMax } from '@/features/plan/progression'
 import { ExerciseImage } from '@/features/exercises/ExerciseImage'
 import { ExerciseRow, LibraryScreen } from '@/features/exercises/LibraryScreen'
@@ -28,6 +28,67 @@ async function savePlan(plan: Plan) {
   await db.plans.put(plan)
 }
 
+/** A new plan for your current settings. Weights come from what you actually lifted. */
+export async function rebuildPlan(profile: Profile, catalog: Map<string, Exercise>) {
+  const history = bestLifts(await db.sessions.toArray())
+  const fresh = generatePlan(profile, catalog, { history })
+  await db.transaction('rw', db.plans, async () => {
+    await db.plans.where('active').equals(1).modify({ active: 0 })
+    await db.plans.put(fresh)
+  })
+  return fresh
+}
+
+/** Shown when goal, days, time or equipment changed since the plan was made. */
+function PlanFitBanner() {
+  const plan = useActivePlan()
+  const profile = useProfile()
+  const catalog = useCatalog()
+  const [busy, setBusy] = useState(false)
+  if (!plan || !profile || !catalog) return null
+  const changed = basisChanges(plan, profile)
+  // plans from before the smarter generator: offer the upgrade once
+  const old = !plan.basis
+  if (!changed.length && !old) return null
+  return (
+    <section className="mx-4 mt-3 rounded-[18px] bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] p-4">
+      <div className="text-[15px] font-semibold">{changed.length ? 'Dein Plan passt nicht mehr ganz' : 'Neu: genauere Pläne'}</div>
+      <p className="mt-0.5 text-[14px] text-[color:var(--ink-2)]">
+        {changed.length
+          ? `Geändert: ${changed.join(', ')}. Ein neuer Plan übernimmt deine Gewichte aus den letzten Trainings.`
+          : 'Forge verteilt die Sätze jetzt gleichmässig auf alle Muskeln und nimmt Startgewichte aus deinem Verlauf. Dein Verlauf und deine Rekorde bleiben.'}
+      </p>
+      <Button className="mt-3 w-full" size="md" icon={RefreshCw} disabled={busy} onClick={async () => { setBusy(true); await rebuildPlan(profile, catalog); haptic('medium'); toast('Plan angepasst'); setBusy(false) }}>
+        Plan jetzt anpassen
+      </Button>
+    </section>
+  )
+}
+
+/** Hard sets per muscle group in a normal week of the plan, against the range for your goal. */
+function WeekVolume({ plan }: { plan: Plan }) {
+  const profile = useProfile()
+  if (!profile) return null
+  const v = weeklyVolume(plan)
+  const { min, max } = volumeRange(profile.goal, profile.experience)
+  const shown = (Object.keys(VOLUME_DE) as VolumeGroup[]).filter((g) => v[g] > 0)
+  return (
+    <Section title="Sätze pro Woche" footer={`Für dein Ziel sind ${min} bis ${max} Sätze pro grosser Muskelgruppe ideal. Der Plan gleicht das beim Erstellen automatisch aus.`}>
+      <div className="flex flex-wrap gap-1.5 p-3">
+        {shown.map((g) => {
+          const big = !['arms', 'core', 'calves'].includes(g)
+          const ok = !big || (v[g] >= min && v[g] <= max)
+          return (
+            <span key={g} className="num rounded-full px-3 py-1 text-[13px] font-semibold" style={{ background: ok ? 'color-mix(in srgb, var(--color-sage) 16%, transparent)' : 'color-mix(in srgb, var(--color-warn, #d97706) 16%, transparent)', color: ok ? 'var(--color-sage)' : 'var(--color-warn, #d97706)' }}>
+              {VOLUME_DE[g]} {v[g]}
+            </span>
+          )
+        })}
+      </div>
+    </Section>
+  )
+}
+
 // ---------------------------------------------------------------------------
 export function TrainingScreen() {
   const plan = useActivePlan()
@@ -37,6 +98,7 @@ export function TrainingScreen() {
 
   return (
     <Screen title="Training" right={<button aria-label="Plan anpassen" onClick={() => push({ name: 'planSettings' })} className="press p-2 text-[color:var(--accent)]"><Settings2 size={22} /></button>}>
+      <PlanFitBanner />
       {plan ? (
         <>
           <div className="mx-5 mt-1 text-[15px] text-[color:var(--ink-2)]">
@@ -65,6 +127,7 @@ export function TrainingScreen() {
               {plan.days[plan.nextDay].name} starten
             </Button>
           </div>
+          <WeekVolume plan={plan} />
         </>
       ) : (
         <Empty icon={CalendarDays} title="Noch kein Plan" text="Erstelle einen Plan in den Plan-Einstellungen." action={<Button size="md" onClick={() => push({ name: 'planSettings' })}>Plan erstellen</Button>} />
@@ -246,22 +309,19 @@ export function PlanSettingsScreen() {
 
   const regenerate = async () => {
     if (!catalog) return
-    const fresh = generatePlan(profile, catalog)
-    await db.transaction('rw', db.plans, async () => {
-      await db.plans.where('active').equals(1).modify({ active: 0 })
-      await db.plans.put(fresh)
-    })
+    await rebuildPlan(profile, catalog)
     setConfirm(false)
     pop()
   }
   const newBlock = async () => {
     if (!catalog || !plan) return
-    await savePlan(nextBlock(plan, profile, catalog))
+    await savePlan(nextBlock(plan, profile, catalog, bestLifts(await db.sessions.toArray())))
     pop()
   }
 
   return (
     <Screen title="Plan anpassen" back="Training">
+      <PlanFitBanner />
       <Section title="Ziel">
         {GOALS.map((g) => (
           <Row key={g.value} icon={g.icon} iconColor={g.color} title={g.label} onClick={() => up({ goal: g.value })} right={profile.goal === g.value ? <span className="text-[color:var(--accent)]">✓</span> : undefined} />
@@ -277,7 +337,7 @@ export function PlanSettingsScreen() {
           <Segmented value={profile.minutesPerSession} onChange={(v) => up({ minutesPerSession: v })} options={[30, 45, 60, 75, 90].map((d) => ({ value: d, label: String(d) }))} />
         </div>
       </Section>
-      <Section footer="Änderungen an Ziel, Tagen, Zeit oder Equipment wirken erst, wenn du den Plan neu erstellst.">
+      <Section footer="Neu erstellen übernimmt deine Gewichte aus den letzten Trainings.">
         <Row icon={RefreshCw} iconColor="var(--accent)" title="Plan neu erstellen" onClick={() => setConfirm(true)} />
         {plan && <Row icon={ListPlus} iconColor="var(--color-plum)" title="Nächsten Block jetzt starten" subtitle="Neue Zusatzübungen, Grundübungen bleiben" onClick={newBlock} />}
       </Section>

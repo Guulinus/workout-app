@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { buildCatalog } from '@/lib/exercises'
 import type { RawExercise, Session } from '@/lib/types'
-import { computeRanks, scoreFrom, setScore, tierOf } from './ranks'
+import { computeRanks, overallPath, requirement, scoreFrom, setScore, tierOf, type GroupRank } from './ranks'
 
 const catalog = buildCatalog(JSON.parse(readFileSync('public/data/exercises.json', 'utf8')) as RawExercise[])
 const me = { weightKg: 80, sex: 'male' as const }
@@ -120,5 +120,33 @@ describe('ranks follow your effort', () => {
     expect(down.state.history[0]).toMatchObject({ what: expect.any(String) })
     const back = diffRanks(down.state, computeRanks([pushSession(30, now), pushSession(30, later)], catalog, me, later), later)!
     expect(back.changes.find((c) => c.what === 'chest')!.to).toBe(chest.from)
+  })
+})
+
+describe('what you need for the next rank', () => {
+  it('names a set that really reaches the next step', () => {
+    for (const id of ['Barbell_Squat', 'Dumbbell_Bench_Press', 'Pushups', 'Pullups']) {
+      const ex = catalog.get(id)!
+      for (const from of [0.4, 1.2, 2.5, 3.9, 5.1]) {
+        const target = nextStepScore(from) + 1e-6
+        const need = requirement(ex, target, me, 8)!
+        const got = setScore(ex, need.reps, need.kg, me)!
+        expect(step(got)).toBeGreaterThanOrEqual(step(target))
+      }
+    }
+  })
+  it('marks dumbbells as per hand', () => {
+    expect(requirement(catalog.get('Dumbbell_Bench_Press')!, 3, me, 8)!.text).toContain('pro Hand')
+  })
+  it('lifts the weakest groups first for the next overall rank', () => {
+    const groups: GroupRank[] = [
+      { group: 'chest', score: 3.5 }, { group: 'shoulders', score: 3.4 }, { group: 'back', score: 3.2 },
+      { group: 'legs', score: 1.1 }, { group: 'hips', score: 3.3 }, { group: 'arms', score: 3.6 },
+    ]
+    const path = overallPath(groups)
+    expect(path[0].group).toBe('legs')
+    const after = groups.map((g) => path.find((p) => p.group === g.group)?.to ?? g.score)
+    const avg = after.reduce((a, b) => a + b + 1e-6, 0) / 6
+    expect(step(avg)).toBeGreaterThan(step(groups.reduce((a, g) => a + g.score, 0) / 6))
   })
 })

@@ -4,7 +4,7 @@ import { AlertTriangle, Barcode, Dumbbell, Moon, BookOpen, Check, CalendarRange,
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useProfile, useSetting, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
-import { db, saveSettings } from '@/db/db'
+import { db, getSettings, saveSettings } from '@/db/db'
 import { BASIC_FOODS } from '@/data/foods'
 import { DISHES } from '@/data/dishes'
 import { todayKey, uid } from '@/lib/id'
@@ -22,6 +22,7 @@ import { AiError, SHARED_KEY, analyzeFoodPhoto, effectiveKey, readNutritionLabel
 import { healthReport, FREQUENCY } from './health'
 import { MEALS, dayTargets, fmt, forAmount, kcalFromMacros, makeEntry, mealForTime, sumEntries } from './nutrients'
 import { OffError, fetchByBarcode, lookupBarcode, searchHits, type SearchHit } from './off'
+import { coach } from './coach'
 
 const MACROS = [
   { key: 'protein', label: 'Protein', color: 'var(--color-ember)' },
@@ -1086,11 +1087,12 @@ export function NutritionGoalsScreen() {
   const rest = dayTargets(t, 'rest', pct)
   return (
     <Screen title="Ziele" back="Ernährung">
-      <Section footer={`Aus den Makros ergeben sich ${fmt(kcalMacros)} kcal.`}>
-        <div className="flex items-center justify-between px-4 py-2.5"><span>Kalorien</span><Stepper value={t.kcal} step={50} min={1000} max={6000} format={(v) => `${v}`} onChange={(v) => saveSettings({ kcalTarget: v })} /></div>
-        <div className="flex items-center justify-between px-4 py-2.5"><span>Protein</span><Stepper value={t.protein} step={5} min={20} max={400} format={(v) => `${v} g`} onChange={(v) => saveSettings({ proteinTarget: v })} /></div>
-        <div className="flex items-center justify-between px-4 py-2.5"><span>Kohlenhydrate</span><Stepper value={t.carbs} step={10} min={0} max={800} format={(v) => `${v} g`} onChange={(v) => saveSettings({ carbsTarget: v })} /></div>
-        <div className="flex items-center justify-between px-4 py-2.5"><span>Fett</span><Stepper value={t.fat} step={5} min={10} max={300} format={(v) => `${v} g`} onChange={(v) => saveSettings({ fatTarget: v })} /></div>
+      <CoachCard />
+      <Section footer={`Aus den Makros ergeben sich ${fmt(kcalMacros)} kcal.${s.targetsMode === 'manual' ? ' Du hast die Ziele selbst festgelegt, sie passen sich nicht mehr automatisch an.' : ''}`}>
+        <div className="flex items-center justify-between px-4 py-2.5"><span>Kalorien</span><Stepper value={t.kcal} step={50} min={1000} max={6000} format={(v) => `${v}`} onChange={(v) => saveSettings({ kcalTarget: v, targetsMode: 'manual' })} /></div>
+        <div className="flex items-center justify-between px-4 py-2.5"><span>Protein</span><Stepper value={t.protein} step={5} min={20} max={400} format={(v) => `${v} g`} onChange={(v) => saveSettings({ proteinTarget: v, targetsMode: 'manual' })} /></div>
+        <div className="flex items-center justify-between px-4 py-2.5"><span>Kohlenhydrate</span><Stepper value={t.carbs} step={10} min={0} max={800} format={(v) => `${v} g`} onChange={(v) => saveSettings({ carbsTarget: v, targetsMode: 'manual' })} /></div>
+        <div className="flex items-center justify-between px-4 py-2.5"><span>Fett</span><Stepper value={t.fat} step={5} min={10} max={300} format={(v) => `${v} g`} onChange={(v) => saveSettings({ fatTarget: v, targetsMode: 'manual' })} /></div>
       </Section>
       <Section title="Trainings- und Ruhetage" footer={s.dayCycling === false ? 'Jeden Tag gilt dasselbe Ziel.' : `An Trainingstagen ${fmt(train.kcal)} kcal (${fmt(train.carbs)} g Kohlenhydrate), an Ruhetagen ${fmt(rest.kcal)} kcal (${fmt(rest.carbs)} g). Protein und Fett bleiben gleich. Ein Tag zählt als Trainingstag, sobald du ein Training machst. Im Tagebuch kannst du es pro Tag ändern.`}>
         <Row title="An Training anpassen" right={<Toggle label="An Training anpassen" checked={s.dayCycling !== false} onChange={(v) => saveSettings({ dayCycling: v })} />} />
@@ -1110,11 +1112,82 @@ export function NutritionGoalsScreen() {
             title={<span className="text-[color:var(--accent)]">Aus Profil neu berechnen</span>}
             onClick={() => {
               const m = macroTargets(profile)
-              void saveSettings({ kcalTarget: m.kcal, proteinTarget: m.protein, carbsTarget: m.carbs, fatTarget: m.fat })
+              void saveSettings({ kcalTarget: m.kcal, proteinTarget: m.protein, carbsTarget: m.carbs, fatTarget: m.fat, targetsMode: 'auto' })
             }}
           />
         </Section>
       )}
     </Screen>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Adaptive targets
+// ---------------------------------------------------------------------------
+/** Runs the nutrition coach once a day (and when your profile changes) and keeps the targets fitting. */
+export function TargetsSync() {
+  const profile = useProfile()
+  const s = useSettings()
+  const busy = useRef(false)
+  const key = profile ? `${todayKey()}|${profile.weightKg}|${profile.goal}|${profile.activity}|${profile.heightCm}|${profile.birthYear}|${profile.sex}` : ''
+  useEffect(() => {
+    if (!profile || busy.current || s.targetsMode === 'manual') return
+    if (localStorage.getItem('forge.coachKey') === key) return
+    busy.current = true
+    void (async () => {
+      try {
+        const today = todayKey()
+        const from = shiftDate(today, -30)
+        const log = await db.foodLog.where('date').between(from, today, true, false).toArray()
+        const intake = new Map<string, number>()
+        for (const e of log) intake.set(e.date, (intake.get(e.date) ?? 0) + e.kcal)
+        const weights = await db.weights.where('date').aboveOrEqual(shiftDate(today, -34)).toArray()
+        const r = coach(profile, intake, weights, today)
+        const cur = await getSettings()
+        const before = cur.kcalTarget
+        await saveSettings({
+          kcalTarget: r.targets.kcal, proteinTarget: r.targets.protein, carbsTarget: r.targets.carbs, fatTarget: r.targets.fat,
+          coach: { date: today, expenditure: r.expenditure, formula: r.formula, source: r.source, loggedDays: r.loggedDays, avgIntake: r.avgIntake, trendPerWeek: r.trendPerWeek },
+        })
+        localStorage.setItem('forge.coachKey', key)
+        if (before && Math.abs(before - r.targets.kcal) >= 80) toast(`Neues Kalorienziel: ${fmt(r.targets.kcal)} kcal, ${r.targets.protein} g Protein. ${r.source === 'formula' ? 'Angepasst an dein Profil.' : 'Angepasst an deinen echten Verbrauch.'}`)
+      } finally {
+        busy.current = false
+      }
+    })()
+  }, [key, profile, s.targetsMode])
+  return null
+}
+
+/** What the coach knows: your real expenditure and weight trend. */
+function CoachCard() {
+  const s = useSettings()
+  const profile = useProfile()
+  const c = s.coach
+  const auto = s.targetsMode !== 'manual'
+  const goalWeek = profile ? { fatloss: '−0,5 bis −0,8 kg', muscle: '+0,1 bis +0,3 kg', strength: '+0 bis +0,2 kg', fitness: 'etwa ±0', endurance: 'etwa ±0' }[profile.goal] : ''
+  return (
+    <>
+      <Section footer={auto ? 'Forge passt deine Ziele selbst an: an Gewicht, Ziel und Aktivität, und sobald du etwa zwei Wochen isst und dich wiegst, an deinen echten Verbrauch.' : 'Aus: deine eigenen Ziele bleiben, wie sie sind.'}>
+        <Row title="Automatisch anpassen" right={<Toggle label="Automatisch anpassen" checked={auto} onChange={(v) => { localStorage.removeItem('forge.coachKey'); void saveSettings({ targetsMode: v ? 'auto' : 'manual' }) }} />} />
+      </Section>
+      {c && auto && (
+        <section className="mx-4 mt-4 rounded-[18px] bg-[var(--surface)] p-4 shadow-[var(--shadow-soft)]">
+          <div className="text-[13px] font-medium text-[color:var(--ink-2)]">Dein Verbrauch</div>
+          <div className="num mt-0.5 text-[28px] font-bold leading-tight">{fmt(c.expenditure)} <span className="text-[15px] font-semibold text-[color:var(--ink-3)]">kcal pro Tag</span></div>
+          <p className="mt-1 text-[14px] text-[color:var(--ink-2)]">
+            {c.source === 'formula'
+              ? `Geschätzt aus deinem Profil. Trage an mindestens 10 Tagen dein Essen ein und wiege dich 2–3 Mal pro Woche, dann lernt Forge deinen echten Verbrauch (bisher ${c.loggedDays} Tage).`
+              : `Aus ${c.loggedDays} Tagen Essen und deinem Gewichtsverlauf${c.source === 'mixed' ? ', zusammen mit der Formel' : ''}. Die Formel allein hätte ${fmt(c.formula)} kcal gesagt.`}
+          </p>
+          {c.trendPerWeek !== undefined && (
+            <div className="mt-3 flex items-center justify-between rounded-[12px] bg-[var(--fill)] px-3 py-2 text-[14px]">
+              <span>Gewicht pro Woche</span>
+              <span className="num font-semibold">{c.trendPerWeek > 0 ? '+' : c.trendPerWeek < 0 ? '−' : '±'}{fmt(Math.abs(c.trendPerWeek), 2)} kg <span className="font-normal text-[color:var(--ink-3)]">Ziel {goalWeek}</span></span>
+            </div>
+          )}
+        </section>
+      )}
+    </>
   )
 }

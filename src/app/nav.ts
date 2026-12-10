@@ -1,3 +1,4 @@
+import type { RankGroup } from '@/features/progress/ranks'
 import type { Product } from '@/features/nutrition/products'
 import { create } from 'zustand'
 import type { Food, Meal } from '@/lib/types'
@@ -42,6 +43,8 @@ export type Route =
   | { name: 'timer' }
   | { name: 'settings' }
   | { name: 'ranks' }
+  | { name: 'rankGroup'; group: RankGroup }
+  | { name: 'notify' }
 
 /** A screen in a tab's stack. `k` is a stable key for animations. */
 export interface Entry {

@@ -7,3 +7,6 @@ dev-dist
 public/mediapipe
 *.tsbuildinfo
 public/zxing
+
+# Cloudflare deploy state
+push-server/.wrangler

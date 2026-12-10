@@ -1,0 +1,16 @@
+name = "forge-push"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+
+[[durable_objects.bindings]]
+name = "INBOX"
+class_name = "Inbox"
+
+[[durable_objects.bindings]]
+name = "KEYS"
+class_name = "Keys"
+
+# SQLite Durable Objects are included in the Workers free plan
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Inbox", "Keys"]

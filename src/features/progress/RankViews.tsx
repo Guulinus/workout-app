@@ -4,10 +4,12 @@ import { useCatalog, useProfile, useSessions, useSetting } from '@/app/hooks'
 import { useNav } from '@/app/nav'
 import { getSettings, saveSettings } from '@/db/db'
 import { haptic } from '@/lib/haptics'
-import { Screen, Section, cx } from '@/ui'
+import { Row, Screen, Section, cx } from '@/ui'
 import { toast } from '@/ui/feedback'
 import { ArrowDownRight, ArrowUpRight, Hourglass, TrendingUp } from 'lucide-react'
-import { GRACE_DAYS, GROUP_DE, TIERS, computeRanks, diffRanks, stepHint, stepLabel, tierOf, type GroupRank } from './ranks'
+import { hasEquipment, isAllowed } from '@/lib/exercises'
+import type { Exercise } from '@/lib/types'
+import { GRACE_DAYS, GROUP_DE, GROUP_PATTERNS, STARTER, TIERS, computeRanks, diffRanks, fade, nextStepScore, nextTierScore, overallPath, ranksWith, requirement, setScore, stepHint, stepLabel, tierOf, type GroupRank, type RankGroup, type Requirement } from './ranks'
 import { Emblem } from './Celebration'
 import { levelFromXp, totalXp } from './xp'
 
@@ -152,6 +154,7 @@ export function RanksScreen() {
   const ranks = useRanks()
   const catalog = useCatalog()
   const hints = useHints()
+  const push = useNav((s) => s.push)
   if (!ranks) return <Screen title="Ränge" back>{null}</Screen>
   const t = tierOf(ranks.overall)
   return (
@@ -169,11 +172,12 @@ export function RanksScreen() {
           </p>
         </section>
       )}
-      <Section title="Muskelgruppen" footer={`Berechnet aus deinem besten Satz relativ zum Körpergewicht (geschätztes Maximum; bei Gewichten zählen höchstens 12 Wiederholungen, mehr ist Ausdauer). Bei Körpergewichtsübungen zählen Wiederholungen, Variante und Zusatzgewicht. Ein Bestwert zählt ${GRACE_DAYS / 7} Wochen voll, danach sinkt der Rang alle drei Wochen um eine Unterstufe, bis du die Gruppe wieder trainierst.`}>
+      <OverallPath groups={ranks.groups} overall={ranks.overall} />
+      <Section title="Muskelgruppen (antippen für Details)" footer={`Berechnet aus deinem besten Satz relativ zum Körpergewicht (geschätztes Maximum; bei Gewichten zählen höchstens 12 Wiederholungen, mehr ist Ausdauer). Bei Körpergewichtsübungen zählen Wiederholungen, Variante und Zusatzgewicht. Ein Bestwert zählt ${GRACE_DAYS / 7} Wochen voll, danach sinkt der Rang alle drei Wochen um eine Unterstufe, bis du die Gruppe wieder trainierst.`}>
         {ranks.groups.map((g) => {
           const gt = tierOf(g.score)
           return (
-            <div key={g.group} className="flex items-center gap-3 border-b border-[color:var(--line)] px-4 py-3 last:border-b-0">
+            <button key={g.group} onClick={() => { haptic(); push({ name: 'rankGroup', group: g.group }) }} className="press flex w-full items-center gap-3 border-b border-[color:var(--line)] px-4 py-3 text-left last:border-b-0 active:bg-[var(--fill)]">
               <Medal score={g.score} size={44} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-2">
@@ -198,7 +202,8 @@ export function RanksScreen() {
                   </div>
                 )}
               </div>
-            </div>
+              <ChevronRight size={18} className="shrink-0 text-[color:var(--ink-3)]" />
+            </button>
           )
         })}
       </Section>
@@ -213,6 +218,161 @@ export function RanksScreen() {
           ))}
         </div>
       </Section>
+    </Screen>
+  )
+}
+
+/** Which group steps lift the overall rank to the next step. */
+function OverallPath({ groups, overall }: { groups: GroupRank[]; overall: number }) {
+  const push = useNav((s) => s.push)
+  const path = useMemo(() => overallPath(groups), [groups])
+  if (!path.length) return null
+  const next = tierOf(nextStepScore(overall) + 1e-6).label
+  return (
+    <Section title={`Zum Gesamtrang ${next}`} footer="Dein Gesamtrang ist der Durchschnitt aller sechs Gruppen. Diese Schritte bringen ihn am schnellsten eine Stufe höher.">
+      {path.map((p) => {
+        const c = tierOf(p.to).color
+        return (
+          <Row
+            key={p.group}
+            leading={<Emblem score={p.to} size={30} shine={false} />}
+            title={GROUP_DE[p.group]}
+            subtitle={<span>auf <b style={{ color: c }}>{tierOf(p.to).label}</b> bringen</span>}
+            chevron
+            onClick={() => push({ name: 'rankGroup', group: p.group })}
+          />
+        )
+      })}
+    </Section>
+  )
+}
+
+interface Option {
+  ex: Exercise
+  need: Requirement
+  /** your best set of this exercise, if any */
+  best?: { detail: string; score: number }
+}
+
+/** Your best set per exercise, faded like the ranks. */
+function useBestByExercise(group: RankGroup) {
+  const sessions = useSessions()
+  const catalog = useCatalog()
+  const profile = useProfile()
+  return useMemo(() => {
+    const m = new Map<string, { detail: string; score: number; reps: number }>()
+    if (!sessions || !catalog || !profile) return m
+    const now = Date.now()
+    for (const s of sessions) {
+      if (!s.endedAt) continue
+      const minus = fade(now - s.endedAt)
+      for (const e of s.exercises) {
+        const ex = catalog.get(e.exerciseId)
+        if (!ex?.pattern || !GROUP_PATTERNS[group].includes(ex.pattern)) continue
+        for (const set of e.sets) {
+          if (!set.done) continue
+          const raw = setScore(ex, set.reps, set.weightKg, profile)
+          if (raw === undefined) continue
+          const sc = Math.max(0, raw - minus)
+          const cur = m.get(ex.id)
+          if (!cur || sc > cur.score) m.set(ex.id, { score: sc, reps: set.reps, detail: set.weightKg ? `${set.reps} × ${set.weightKg.toLocaleString('de-CH')} kg` : `${set.reps} Wdh.` })
+        }
+      }
+    }
+    return m
+  }, [sessions, catalog, profile, group])
+}
+
+/** Exercises that move this group, with what one set needs for `score`. Yours first. */
+function useOptions(group: RankGroup, score: number): Option[] {
+  const catalog = useCatalog()
+  const profile = useProfile()
+  const best = useBestByExercise(group)
+  return useMemo(() => {
+    if (!catalog || !profile) return []
+    const list: (Option & { rank: number })[] = []
+    for (const ex of catalog.values()) {
+      if (!ex.curated || !ex.pattern || !GROUP_PATTERNS[group].includes(ex.pattern) || !ranksWith(ex)) continue
+      const mine = best.get(ex.id)
+      if (!mine && (!hasEquipment(ex, profile.equipment) || !isAllowed(ex, profile.limitations))) continue
+      const reps = mine ? Math.min(12, Math.max(3, mine.reps)) : 8
+      const need = requirement(ex, score, profile, reps)
+      if (!need) continue
+      // bodyweight ladders: only variants where the number makes sense for you
+      if (!need.kg && (need.reps < 2 || need.reps > 45) && !mine) continue
+      const rank = (mine ? 100 + mine.score : 0) + (ex.core ? 3 : 0) + (ex.id === STARTER[group] ? 2 : 0) + (ex.load === 'weight' ? 1 : 0)
+      list.push({ ex, need, best: mine, rank })
+    }
+    return list.sort((a, b) => b.rank - a.rank || a.ex.title.localeCompare(b.ex.title)).slice(0, 6)
+  }, [catalog, profile, best, group, score])
+}
+
+function OptionRows({ options }: { options: Option[] }) {
+  const push = useNav((s) => s.push)
+  return (
+    <>
+      {options.map((o) => (
+        <Row
+          key={o.ex.id}
+          title={o.ex.title}
+          subtitle={o.best ? `Dein Bestwert: ${o.best.detail}` : 'Noch nie gemacht'}
+          right={<span className="num shrink-0 rounded-[10px] bg-[var(--fill)] px-2.5 py-1 text-[14px] font-bold">{o.need.text}</span>}
+          onClick={() => push({ name: 'exercise', id: o.ex.id })}
+        />
+      ))}
+    </>
+  )
+}
+
+/** One muscle group: where you stand and exactly what gets you to the next step. */
+export function RankGroupScreen({ group }: { group: RankGroup }) {
+  const ranks = useRanks()
+  const catalog = useCatalog()
+  const g = ranks?.groups.find((x) => x.group === group)
+  const score = g?.score ?? 0
+  const nextScore = nextStepScore(score)
+  const tierScore = nextTierScore(score)
+  const nextOpts = useOptions(group, nextScore + 1e-6)
+  const tierOpts = useOptions(group, tierScore + 1e-6)
+  const t = tierOf(score)
+  const elite = t.index >= TIERS.length - 1
+  const nextLabel = tierOf(nextScore + 1e-6).label
+  const tierLabel = tierOf(tierScore + 1e-6).label
+  return (
+    <Screen title={GROUP_DE[group]} back="Ränge">
+      <div className="mt-2 flex flex-col items-center">
+        <Emblem score={score} size={120} glow={score >= 1} />
+        <div className="title-round mt-3 text-[32px] font-black" style={{ color: t.color }}>{t.label}</div>
+        {!elite && (
+          <div className="mt-2 w-56">
+            <div className="h-2 overflow-hidden rounded-full bg-[var(--fill)]">
+              <div className="h-full rounded-full" style={{ width: `${Math.round((t.index === 0 ? score : (score * 3) % 1) * 100)}%`, background: t.color }} />
+            </div>
+            <div className="mt-1 text-center text-[13px] text-[color:var(--ink-2)]">Nächste Stufe: <b>{nextLabel}</b></div>
+          </div>
+        )}
+        {g?.bestExercise && <p className="mx-10 mt-2 text-center text-[14px] text-[color:var(--ink-2)]">Bestwert {catalog?.get(g.bestExercise)?.title}: {g.detail}</p>}
+        {g?.fadesAt && score > 0 && (
+          <p className="mx-10 mt-1 flex items-center gap-1 text-center text-[13px] font-medium text-[color:var(--color-warn,#d97706)]">
+            <Hourglass size={13} className="shrink-0" />
+            {g.fadesAt <= Date.now() ? 'Sinkt gerade, weil du sie länger nicht trainiert hast' : `Hält bis ${new Date(g.fadesAt).toLocaleDateString('de-CH', { day: 'numeric', month: 'long' })}, ein neuer Bestwert verlängert das`}
+          </p>
+        )}
+      </div>
+      {elite ? (
+        <Section><p className="px-4 py-4 text-[15px]">Höchste Stufe erreicht. Trainiere die Gruppe weiter, damit sie Elite bleibt.</p></Section>
+      ) : (
+        <>
+          <Section title={`Für ${nextLabel}: schaffe eins davon`} footer="Ein einziger Satz reicht, er zählt sofort nach dem Training. Antippen zeigt die Übung.">
+            {nextOpts.length ? <OptionRows options={nextOpts} /> : <p className="px-4 py-4 text-[15px] text-[color:var(--ink-2)]">Mit deinem Equipment gibt es dafür noch keine passende Übung.</p>}
+          </Section>
+          {tierLabel !== nextLabel && tierOpts.length > 0 && (
+            <Section title={`Grosses Ziel: ${tierLabel}`}>
+              <OptionRows options={tierOpts} />
+            </Section>
+          )}
+        </>
+      )}
     </Screen>
   )
 }
