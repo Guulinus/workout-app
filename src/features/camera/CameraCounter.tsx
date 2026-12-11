@@ -1,6 +1,6 @@
 import { toast } from '@/ui/feedback'
 import { AnimatePresence, motion } from 'motion/react'
-import { Camera, Check, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { Camera, Check, Eye, EyeOff, RefreshCw, ShieldCheck, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSettings } from '@/app/hooks'
 import { db } from '@/db/db'
@@ -116,6 +116,13 @@ export function CameraCounter({
   const accent = settings.accent
 
   const [videoOn, setVideoOn] = useState(false)
+  // camera image hidden: detection keeps running on the (invisible) video, only the counter shows
+  const [hidden, setHidden] = useState(() => localStorage.getItem('forge.camHidden') === '1')
+  const toggleHidden = () => {
+    const next = !hidden
+    setHidden(next)
+    localStorage.setItem('forge.camHidden', next ? '1' : '0')
+  }
   useEffect(() => localStorage.setItem(CAM_USED, '1'), [])
 
   // ---------- camera stream ----------
@@ -414,9 +421,16 @@ export function CameraCounter({
     <Portal>
     <motion.div className="fixed inset-0 z-[70] bg-black text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
       {/* the whole camera image (what the detection sees), blurred copy fills the edges */}
-      <video ref={bgRef} playsInline muted autoPlay aria-hidden className={cx('absolute inset-0 h-full w-full scale-110 object-cover blur-2xl transition-opacity duration-500', mirror && '-scale-x-110', videoOn ? 'opacity-50' : 'opacity-0')} />
-      <video ref={videoRef} playsInline muted autoPlay onPlaying={() => setVideoOn(true)} className={cx('absolute inset-0 h-full w-full object-contain transition-opacity duration-500', mirror && '-scale-x-100', videoOn ? 'opacity-100' : 'opacity-0')} />
-      <canvas ref={canvasRef} className={cx('absolute inset-0 h-full w-full object-contain', mirror && '-scale-x-100')} />
+      <video ref={bgRef} playsInline muted autoPlay aria-hidden className={cx('absolute inset-0 h-full w-full scale-110 object-cover blur-2xl transition-opacity duration-500', mirror && '-scale-x-110', videoOn && !hidden ? 'opacity-50' : 'opacity-0')} />
+      <video ref={videoRef} playsInline muted autoPlay onPlaying={() => setVideoOn(true)} className={cx('absolute inset-0 h-full w-full object-contain transition-opacity duration-500', mirror && '-scale-x-100', videoOn && !hidden ? 'opacity-100' : 'opacity-0')} />
+      <canvas ref={canvasRef} className={cx('absolute inset-0 h-full w-full object-contain transition-opacity duration-300', mirror && '-scale-x-100', hidden && 'opacity-0')} />
+      {hidden && (
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center gap-2 text-white/45">
+          <EyeOff size={34} />
+          <span className="text-[15px] font-medium">{phase === 'setup' ? 'Kamerabild aus, die Erkennung läuft' : 'Kamerabild aus, es zählt weiter'}</span>
+          <span className={cx('mt-1 h-2.5 w-2.5 rounded-full', loading ? 'animate-pulse bg-white/50' : out.status === 'searching' ? 'bg-[#ffd60a]' : 'bg-[#30d158]')} aria-hidden />
+        </div>
+      )}
       <AnimatePresence>
         {flash && (
           <motion.div
@@ -436,8 +450,11 @@ export function CameraCounter({
       {/* top bar */}
       <div className="pt-safe absolute inset-x-0 top-0 flex items-center justify-between px-4">
         <button onClick={onClose} aria-label="Schliessen" className="press mt-2 grid h-10 w-10 place-items-center rounded-full bg-black/40 backdrop-blur"><X size={22} /></button>
-        <div className="mt-2 max-w-[55%] truncate text-center text-[15px] font-semibold drop-shadow">{ex.title}</div>
-        <button onClick={() => setFacing(facing === 'user' ? 'environment' : 'user')} aria-label="Kamera wechseln" className="press mt-2 grid h-10 w-10 place-items-center rounded-full bg-black/40 backdrop-blur"><RefreshCw size={20} /></button>
+        <div className="mt-2 max-w-[45%] truncate text-center text-[15px] font-semibold drop-shadow">{ex.title}</div>
+        <div className="mt-2 flex gap-2">
+          <button onClick={toggleHidden} aria-label={hidden ? 'Kamerabild zeigen' : 'Kamerabild ausblenden'} aria-pressed={hidden} className={cx('press grid h-10 w-10 place-items-center rounded-full backdrop-blur', hidden ? 'bg-white text-black' : 'bg-black/40')}>{hidden ? <EyeOff size={20} /> : <Eye size={20} />}</button>
+          <button onClick={() => setFacing(facing === 'user' ? 'environment' : 'user')} aria-label="Kamera wechseln" className="press grid h-10 w-10 place-items-center rounded-full bg-black/40 backdrop-blur"><RefreshCw size={20} /></button>
+        </div>
       </div>
 
       {/* big counter */}
