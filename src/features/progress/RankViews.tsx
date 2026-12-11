@@ -12,6 +12,7 @@ import type { Exercise } from '@/lib/types'
 import { GRACE_DAYS, GROUP_DE, GROUP_PATTERNS, STARTER, TIERS, computeRanks, diffRanks, fade, nextStepScore, nextTierScore, overallPath, ranksWith, requirement, setDetail, setScore, stepHint, stepLabel, tierOf, type GroupRank, type RankGroup, type Requirement } from './ranks'
 import { Emblem } from './Celebration'
 import { levelFromXp, totalXp } from './xp'
+import { levelPlan } from './LevelScreen'
 
 export function useRanks() {
   const catalog = useCatalog()
@@ -58,59 +59,61 @@ export function useLevel() {
 
 export function RankCard() {
   const ranks = useRanks()
-  const lv = useLevel()
+  const sessions = useSessions()
   const hints = useHints()
   const catalog = useCatalog()
   const push = useNav((s) => s.push)
+  const plan = useMemo(() => levelPlan(sessions ?? [], totalXp(sessions ?? [])), [sessions])
   if (!ranks) return null
   const t = tierOf(ranks.overall)
+  const top = t.index === TIERS.length - 1
   const next = TIERS[Math.min(TIERS.length - 1, t.index + 1)]
+  const lv = plan.lv
+  // two halves with one job each: the rank says how strong you are, the level how much you train
   return (
-    <div role="button" tabIndex={0} onClick={() => { haptic(); push({ name: 'ranks' }) }} onKeyDown={(e) => e.key === 'Enter' && push({ name: 'ranks' })} className="press mx-4 mt-4 block w-[calc(100%-2rem)] cursor-pointer rounded-[22px] bg-[var(--surface)] p-5 text-left shadow-[var(--shadow-soft)]">
-      <div className="flex items-center gap-4">
-        <Medal score={ranks.overall} />
+    <section className="mx-4 mt-4 overflow-hidden rounded-[22px] bg-[var(--surface)] shadow-[var(--shadow-soft)]">
+      <button onClick={() => { haptic(); push({ name: 'ranks' }) }} className="press flex w-full items-center gap-4 p-5 pb-4 text-left active:bg-[var(--fill)]">
+        <Medal score={ranks.overall} size={68} />
         <div className="min-w-0 flex-1">
-          <div className="text-[13px] font-medium text-[color:var(--ink-2)]">Dein Rang</div>
-          <div className="title-round text-[28px] font-black leading-tight" style={{ color: t.color }}>{t.label}</div>
-          {t.index < TIERS.length - 1 && (
-            <div className="mt-1.5">
-              <div className="h-1.5 overflow-hidden rounded-full bg-[var(--fill)]">
-                <div className="h-full rounded-full" style={{ width: `${Math.round(t.progress * 100)}%`, background: t.color }} />
-              </div>
-              <div className="mt-1 text-[12px] text-[color:var(--ink-3)]">{Math.round(t.progress * 100)} % bis {next.name}</div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[13px] font-medium text-[color:var(--ink-2)]">Rang, deine Kraft</span>
+            {!top && <span className="num text-[13px] font-semibold" style={{ color: t.color }}>{Math.round(t.progress * 100)} %</span>}
+          </div>
+          <div className="title-round text-[26px] font-black leading-tight" style={{ color: t.color }}>{t.label}</div>
+          {!top && (
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[var(--fill)]">
+              <div className="h-full rounded-full transition-[width] duration-700" style={{ width: `${Math.max(3, Math.round(t.progress * 100))}%`, background: t.color }} />
             </div>
           )}
+          <div className="mt-1.5 truncate text-[13px] text-[color:var(--ink-2)]">
+            {top ? 'Höchster Rang erreicht' : hints?.focus ? `Nächster Schritt: ${hints.focus.text} ${catalog?.get(hints.focus.exerciseId)?.title ?? ''}` : `Nächster Rang: ${next.name}`}
+          </div>
         </div>
-        <ChevronRight size={20} className="shrink-0 text-[color:var(--ink-3)]" />
-      </div>
-      <button
-        onClick={(e) => { e.stopPropagation(); haptic(); push({ name: 'level' }) }}
-        aria-label={`Level ${lv.level}: was es zum nächsten Level braucht`}
-        className="press mt-4 flex w-full items-center gap-3 rounded-[12px] bg-[var(--fill)] px-3 py-2 text-left"
-      >
-        <span className="num rounded-[8px] bg-[var(--accent)] px-2 py-0.5 text-[13px] font-black text-white">Lv {lv.level}</span>
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--line)]"><div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${(lv.into / lv.need) * 100}%` }} /></div>
-        <span className="num text-[12px] text-[color:var(--ink-3)]">{lv.into}/{lv.need} XP</span>
-        <ChevronRight size={16} className="shrink-0 text-[color:var(--ink-3)]" />
+        <ChevronRight size={18} className="shrink-0 text-[color:var(--ink-3)]" />
       </button>
-      {hints?.focus && (
-        <div className="mt-3 flex items-center gap-2 text-[13px] text-[color:var(--ink-2)]">
-          <TrendingUp size={15} className="shrink-0" style={{ color: t.color }} />
-          <span className="truncate">Nächstes Ziel: {hints.focus.text} {catalog?.get(hints.focus.exerciseId)?.title}</span>
+      <div className="mx-5 h-px bg-[var(--line)]" />
+      <button onClick={() => { haptic(); push({ name: 'level' }) }} className="press flex w-full items-center gap-4 p-5 pt-4 text-left active:bg-[var(--fill)]">
+        <span className="num grid h-[68px] w-[68px] shrink-0 place-items-center rounded-[18px] bg-[var(--accent)] text-white">
+          <span className="text-center leading-none">
+            <span className="block text-[11px] font-semibold opacity-85">Level</span>
+            <span className="block text-[28px] font-black">{lv.level}</span>
+          </span>
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[13px] font-medium text-[color:var(--ink-2)]">Level, dein Fleiss</span>
+            <span className="num text-[13px] font-semibold text-[color:var(--accent)]">{lv.into} / {lv.need} XP</span>
+          </div>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--fill)]">
+            <div className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-700" style={{ width: `${Math.max(3, (lv.into / lv.need) * 100)}%` }} />
+          </div>
+          <div className="mt-1.5 truncate text-[13px] text-[color:var(--ink-2)]">
+            Noch {plan.missing} XP, etwa {plan.workouts === 1 ? 'ein Training' : `${plan.workouts} Trainings`} bis Level {lv.level + 1}
+          </div>
         </div>
-      )}
-      <div className="mt-3 grid grid-cols-6 gap-1.5">
-        {ranks.groups.map((g) => {
-          const gt = tierOf(g.score)
-          return (
-            <div key={g.group} className="flex flex-col items-center gap-1">
-              <span className="h-1.5 w-full rounded-full" style={{ background: g.score > 0 ? gt.color : 'var(--fill)' }} />
-              <span className="truncate text-[10px] font-medium text-[color:var(--ink-3)]">{GROUP_DE[g.group].split(' ')[0]}</span>
-            </div>
-          )
-        })}
-      </div>
-    </div>
+        <ChevronRight size={18} className="shrink-0 text-[color:var(--ink-3)]" />
+      </button>
+    </section>
   )
 }
 
@@ -163,7 +166,7 @@ function LevelRow() {
       <Row
         leading={<span className="num grid h-9 w-9 place-items-center rounded-[10px] bg-[var(--accent)] text-[15px] font-black text-white">{lv.level}</span>}
         title={`Level ${lv.level}`}
-        subtitle={`Noch ${lv.need - lv.into} XP bis Level ${lv.level + 1}`}
+        subtitle={`Level kommt vom Trainieren, der Rang von deiner Kraft. Noch ${lv.need - lv.into} XP bis Level ${lv.level + 1}`}
         chevron
         onClick={() => push({ name: 'level' })}
       />

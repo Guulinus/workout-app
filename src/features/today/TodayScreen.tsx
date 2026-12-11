@@ -9,8 +9,9 @@ import type { TodayCard } from '@/lib/types'
 import { DEFAULT_TODAY } from '@/features/profile/SettingsScreen'
 import { RankCard } from '@/features/progress/RankViews'
 import { useBadges } from '@/features/progress/ProgressScreen'
+import { BadgePlate } from '@/features/progress/BadgePlate'
 import { goTo } from '@/app/nav'
-import { Award, Flame, Utensils } from 'lucide-react'
+import { Flame, Utensils } from 'lucide-react'
 import { useNav } from '@/app/nav'
 import { db, saveSettings } from '@/db/db'
 import { todayKey } from '@/lib/id'
@@ -273,12 +274,12 @@ function NextBadge() {
   if (!next) return null
   return (
     <button onClick={() => goTo('progress', { name: 'badges' })} className="press mx-4 mt-4 flex w-[calc(100%-2rem)] items-center gap-4 rounded-[22px] bg-[var(--surface)] p-5 text-left shadow-[var(--shadow-soft)]">
-      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--color-sun)_18%,transparent)] text-[color:var(--color-sun)]"><Award size={24} /></span>
+      <BadgePlate b={next} size={56} />
       <div className="min-w-0 flex-1">
         <div className="text-[13px] text-[color:var(--ink-2)]">Nächstes Abzeichen</div>
         <div className="truncate text-[17px] font-semibold">{next.title}</div>
-        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--fill)]"><div className="h-full rounded-full bg-[var(--color-sun)]" style={{ width: `${Math.round(next.progress * 100)}%` }} /></div>
-        <div className="mt-1 text-[12px] text-[color:var(--ink-3)]">{next.text}</div>
+        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--fill)]"><div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${Math.round(next.progress * 100)}%` }} /></div>
+        <div className="mt-1 text-[12px] text-[color:var(--ink-3)]">{next.text}, {Math.round(next.progress * 100)} %</div>
       </div>
     </button>
   )

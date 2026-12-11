@@ -2,7 +2,7 @@ import { animate, motion } from 'motion/react'
 import { Clock, Dumbbell, Layers, Zap } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Celebration, Emblem, type CelebrationData } from '@/features/progress/Celebration'
-import { step, tierOf } from '@/features/progress/ranks'
+import { TIERS, step, tierOf } from '@/features/progress/ranks'
 import type { XpBreakdown } from '@/features/progress/xp'
 import { levelFromXp } from '@/features/progress/xp'
 import { Button } from '@/ui'
@@ -39,6 +39,7 @@ export function WorkoutSummary({ data, onDone }: { data: SummaryData; onDone: ()
     return () => clearTimeout(t)
   }, [data.celebrations])
   const rank = tierOf(data.rankAfter)
+  const rankBefore = tierOf(data.rankBefore)
   const stats = [
     { icon: Clock, v: data.minutes, l: 'Minuten' },
     { icon: Layers, v: data.sets, l: 'Sätze' },
@@ -62,7 +63,10 @@ export function WorkoutSummary({ data, onDone }: { data: SummaryData; onDone: ()
           <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-white/25">
             <motion.div className="h-full rounded-full bg-white" initial={{ width: `${after.level > before.level ? 0 : (before.into / before.need) * 100}%` }} animate={{ width: `${(after.into / after.need) * 100}%` }} transition={{ duration: 1.2, delay: 0.5, ease: [0.2, 0.8, 0.2, 1] }} />
           </div>
-          <div className="mt-3 space-y-1">
+          <div className="mt-1.5 text-[13px] font-medium text-white/80">
+            {after.level > before.level ? `Aufgestiegen: Level ${before.level} → ${after.level}` : `Noch ${after.need - after.into} XP bis Level ${after.level + 1}`}
+          </div>
+          <div className="mt-3 space-y-1 border-t border-white/15 pt-3">
             {data.xp.parts.map((p, i) => (
               <motion.div key={p.label} className="flex justify-between text-[14px] text-white/85" initial={{ transform: 'translate3d(-10px, 0px, 0) scale(1) rotate(0deg)', opacity: 0 }} animate={{ transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)', opacity: 1 }} transition={{ delay: 0.6 + i * 0.12 }}>
                 <span>{p.label}</span>
@@ -86,7 +90,17 @@ export function WorkoutSummary({ data, onDone }: { data: SummaryData; onDone: ()
           <Emblem score={data.rankAfter} size={56} />
           <div className="min-w-0 flex-1">
             <div className="text-[13px] text-[color:var(--ink-2)]">Dein Rang</div>
-            <div className="text-[20px] font-bold" style={{ color: rank.color }}>{rank.label}</div>
+            <div className="text-[20px] font-bold leading-tight" style={{ color: rank.color }}>{rank.label}</div>
+            {rank.index < TIERS.length - 1 && (
+              <>
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--fill)]">
+                  <motion.div className="h-full rounded-full" style={{ background: rank.color }} initial={{ width: `${rankBefore.index === rank.index ? rankBefore.progress * 100 : 0}%` }} animate={{ width: `${Math.max(3, rank.progress * 100)}%` }} transition={{ duration: 1, delay: 0.8, ease: [0.2, 0.8, 0.2, 1] }} />
+                </div>
+                <div className="mt-1 text-[12px] text-[color:var(--ink-3)]">
+                  {data.rankAfter > data.rankBefore + 1e-6 ? `Näher an ${TIERS[rank.index + 1].name}: ${Math.round(rank.progress * 100)} %` : `Steigt mit einem neuen Bestwert, ${Math.round(rank.progress * 100)} % bis ${TIERS[rank.index + 1].name}`}
+                </div>
+              </>
+            )}
           </div>
           {step(data.rankAfter) > step(data.rankBefore) && (() => { const n = step(data.rankAfter) - step(data.rankBefore); return <span className="num rounded-full bg-[color-mix(in_srgb,var(--color-sage)_18%,transparent)] px-2.5 py-1 text-[13px] font-semibold text-[color:var(--color-sage)]">+{n} {n === 1 ? "Stufe" : "Stufen"}</span> })()}
         </motion.section>

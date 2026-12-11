@@ -192,6 +192,7 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
   const rootRef = useRef<HTMLDivElement>(null)
   // work that has to wait until the player is out of sight (e.g. clearing a discarded workout)
   const afterClose = useRef<(() => void) | null>(null)
+  const [canSlide, setCanSlide] = useState(false)
   useLayoutEffect(() => {
     const el = rootRef.current
     if (!el) return
@@ -207,8 +208,8 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
       const t = setTimeout(finish, 500)
       return () => clearTimeout(t)
     }
-    slideY(el, 0, 480, SHEET_EASE)
-  }, [closing, onGone])
+    if (canSlide) slideY(el, 0, 460, SHEET_EASE)
+  }, [closing, onGone, canSlide])
   const plan = useActivePlan()
   const profile = useProfile()
   const catalog = useCatalog()
@@ -268,6 +269,15 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
 
   const session = w.session
   const cur = session?.exercises[w.current]
+  // ready = the training and your last sets of the first exercise are there; at most 450 ms wait
+  const ready = !!session && (!cur || cur.exerciseId in last)
+  useEffect(() => {
+    if (ready) setCanSlide(true)
+  }, [ready])
+  useEffect(() => {
+    const t = setTimeout(() => setCanSlide(true), 450)
+    return () => clearTimeout(t)
+  }, [])
   const ex = cur ? catalog?.get(cur.exerciseId) : undefined
 
   // used the camera before: load the motion detection in the background so it opens instantly
@@ -275,20 +285,31 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
   useEffect(() => {
     if (!hasSession || !catalog || !localStorage.getItem(CAM_USED)) return
     const pushups = w.session?.exercises.some((e) => catalog.get(e.exerciseId)?.camera === 'pushup')
-    preload('pose', ...(pushups ? (['face'] as const) : []))
+    const t = setTimeout(() => preload('pose', ...(pushups ? (['face'] as const) : [])), 1800)
+    return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasSession, catalog])
+  const idsKey = session?.exercises.map((e) => e.exerciseId).join(',') ?? ''
   useEffect(() => {
-    if (!cur || cur.exerciseId in last) return
-    const id = cur.exerciseId
-    void Promise.all([lastPerformance(id), lastNote(id)]).then(([l, note]) => {
-      setLast((m) => ({ ...m, [id]: l }))
+    if (!idsKey) return
+    const missing = [...new Set(idsKey.split(','))].filter((id) => !(id in last))
+    if (!missing.length) return
+    void Promise.all(missing.map((id) => Promise.all([lastPerformance(id), lastNote(id)]))).then((res) => {
+      setLast((m) => {
+        const n = { ...m }
+        missing.forEach((id, i) => { n[id] = res[i][0] })
+        return n
+      })
       // your note from last time comes along (until you change or clear it)
-      const list = useWorkout.getState().session?.exercises ?? []
-      const at = list.findIndex((e) => e.exerciseId === id && e.myNote === undefined)
-      if (note && at >= 0) useWorkout.getState().setNote(at, note)
+      missing.forEach((id, i) => {
+        const note = res[i][1]
+        const list = useWorkout.getState().session?.exercises ?? []
+        const at = list.findIndex((e) => e.exerciseId === id && e.myNote === undefined)
+        if (note && at >= 0) useWorkout.getState().setNote(at, note)
+      })
     })
-  }, [cur, last])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsKey])
 
   const totals = useMemo(() => {
     const sets = session?.exercises.flatMap((e) => e.sets.filter((s) => s.done)) ?? []
@@ -420,7 +441,7 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
               </div>
             )}
             {cur && ex && (
-              <AnimatePresence mode="wait">
+              <AnimatePresence mode="wait" initial={false}>
                 <motion.div key={w.current} initial={{ opacity: 0, transform: 'translateX(30px)' }} animate={{ opacity: 1, transform: 'translateX(0px)' }} exit={{ opacity: 0, transform: 'translateX(-30px)' }} transition={{ duration: 0.2 }}>
                   <div className="mx-4 mt-4 flex gap-3.5">
                     <button onClick={() => setInfo(true)} className="press shrink-0" aria-label="Anleitung">

@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { bestStreak, perfectDays } from '@/features/habits/habits'
-import { Apple, Gauge, PersonStanding, Repeat, ScanLine, ArrowDownRight, ArrowUpRight, Camera, Dumbbell, Flame, Star, ChevronLeft, ChevronRight, Lock, Medal, Minus, Ruler, Trash2, Trophy } from 'lucide-react'
+import { Gauge, PersonStanding, Repeat, ScanLine, ArrowDownRight, ArrowUpRight, Camera, ChevronLeft, ChevronRight, Medal, Minus, Ruler, Trash2, Trophy } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCatalog, useProfile, useSessions, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -13,6 +13,7 @@ import { Button, Row, Screen, Section, Segmented, Sheet, Stepper, TextField, cx 
 import { BodyMap, REGION_DE } from './BodyMap'
 import { ChallengeSection } from './ChallengeViews'
 import { RankCard } from './RankViews'
+import { BadgeTile } from './BadgePlate'
 import { toast, undoable } from '@/ui/feedback'
 import { computeRanks, tierOf } from './ranks'
 import { levelFromXp, totalXp } from './xp'
@@ -92,35 +93,7 @@ export function useBadges(): Badge[] {
   return badges
 }
 
-const MEDAL = { 1: '#c27a4a', 2: '#b8c2cc', 3: '#f2c14e' } as const
-const BADGE_ICON = { training: Dumbbell, consistency: Flame, strength: Trophy, nutrition: Apple, progress: Star } as const
-
-/** A medal: bronze, silver or gold metal with the badge's icon. Locked ones show the progress ring. */
-export function BadgeTile({ b, small }: { b: Badge; small?: boolean }) {
-  const metal = MEDAL[b.tier]
-  const Icon = BADGE_ICON[b.group]
-  return (
-    <div className={cx('flex flex-col items-center text-center', small ? 'w-[84px] shrink-0' : '')}>
-      <div
-        className="relative grid h-16 w-16 place-items-center rounded-full"
-        style={
-          b.unlocked
-            ? { background: `radial-gradient(circle at 32% 28%, color-mix(in srgb, ${metal} 40%, white), ${metal} 55%, color-mix(in srgb, ${metal} 60%, black))`, boxShadow: `0 4px 14px color-mix(in srgb, ${metal} 45%, transparent), inset 0 0 0 3px rgba(255,255,255,0.35)` }
-            : { background: 'var(--fill)', color: 'var(--ink-3)' }
-        }
-      >
-        {b.unlocked ? <Icon size={28} strokeWidth={2.2} className="text-black/60" /> : <Lock size={20} />}
-        {!b.unlocked && b.progress > 0 && (
-          <svg viewBox="0 0 64 64" className="absolute inset-0 -rotate-90" aria-hidden>
-            <circle cx="32" cy="32" r="30" fill="none" stroke={metal} strokeWidth="3" strokeDasharray={`${b.progress * 188.5} 188.5`} strokeLinecap="round" />
-          </svg>
-        )}
-      </div>
-      <div className={cx('mt-1.5 text-[13px] font-semibold leading-tight', !b.unlocked && 'text-[color:var(--ink-2)]')}>{b.title}</div>
-      {!small && <div className="mt-0.5 text-[12px] leading-tight text-[color:var(--ink-3)]">{b.text}</div>}
-    </div>
-  )
-}
+export { BadgeTile }
 
 function Delta({ now, before, unit, invert }: { now: number; before: number; unit: string; invert?: boolean }) {
   const d = now - before

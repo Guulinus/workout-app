@@ -132,8 +132,11 @@ export function Celebration({ data, onClose }: { data: CelebrationData | null; o
                 {data.kind === 'rank' && data.score !== undefined ? (
                   <Emblem score={data.score} size={168} glow />
                 ) : (
-                  <div className="grid h-[150px] w-[150px] place-items-center rounded-full" style={{ background: `radial-gradient(circle at 35% 30%, color-mix(in srgb, ${data.color} 50%, white), ${data.color} 60%, color-mix(in srgb, ${data.color} 50%, black))`, boxShadow: `0 0 60px ${data.color}` }}>
-                    <span className="num text-[64px] font-black text-black/70">{data.level ?? '★'}</span>
+                  <div className="grid h-[150px] w-[150px] place-items-center rounded-[40px] text-white" style={{ background: data.color, boxShadow: `0 0 0 6px color-mix(in srgb, ${data.color} 35%, transparent), 0 20px 60px color-mix(in srgb, ${data.color} 60%, transparent)` }}>
+                    <span className="num text-center leading-none">
+                      {data.level !== undefined && <span className="block text-[18px] font-semibold opacity-85">Level</span>}
+                      <span className="block text-[68px] font-black">{data.level ?? '★'}</span>
+                    </span>
                   </div>
                 )}
               </motion.div>
