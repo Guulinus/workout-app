@@ -52,6 +52,17 @@ export function progressExercise(target: PlanExercise, ex: Exercise, sets: SetLo
 
   // ----- bodyweight: climb the ladder -----
   if (ex.load === 'bodyweight') {
+    // with a weight vest or belt: progress the extra weight instead of the variant
+    const extra = Math.max(0, ...done.map((s) => s.weightKg ?? 0))
+    if (extra > 0) {
+      if (allTop && !hard) {
+        const inc = easy ? 5 : 2.5
+        return { next: { ...target, weightKg: round(extra + inc) }, message: `+${inc} kg Zusatzgewicht` }
+      }
+      if (failing && hard) return { next: { ...target, weightKg: extra > 2.5 ? round(extra - 2.5) : undefined }, message: 'Weniger Zusatzgewicht' }
+      return { next: { ...target, weightKg: extra } }
+    }
+    if (target.weightKg) return { next: { ...target, weightKg: undefined } }
     if (allTop && !hard) {
       if (ex.harder) return { next: { ...target, repMin: target.repMin, repMax: target.repMax }, swapTo: ex.harder, message: 'Stark! Nächste Stufe freigeschaltet' }
       const repMax = Math.min(30, target.repMax + 2)

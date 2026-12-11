@@ -85,8 +85,13 @@ import { parseAiJson } from './cloudAi'
 describe('AI answer parsing', () => {
   it('reads JSON even with text or code fences around it', () => {
     const r = parseAiJson('Hier ist die Analyse:\n```json\n{"items":[{"name":"Reis","grams":"180","kcal":234,"protein":4.8,"carbs":51,"fat":0.5},{"name":"","grams":10}],"confidence":0.8}\n```')!
-    expect(r.items).toEqual([{ name: 'Reis', grams: 180, kcal: 234, protein: 4.8, carbs: 51, fat: 0.5 }])
+    expect(r.items).toEqual([{ name: 'Reis', count: 1, grams: 180, kcal: 234, protein: 4.8, carbs: 51, fat: 0.5 }])
     expect(r.confidence).toBe(0.8)
+  })
+  it('keeps how many pieces there are', () => {
+    const r = parseAiJson('{"items":[{"name":"Apfel","count":3,"grams":540,"kcal":281,"protein":1.6,"carbs":76,"fat":1}],"confidence":0.9}')!
+    expect(r.items[0].count).toBe(3)
+    expect(r.items[0].grams).toBe(540)
   })
   it('returns null for garbage', () => {
     expect(parseAiJson('Ich sehe kein Essen.')).toBeNull()

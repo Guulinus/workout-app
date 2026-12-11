@@ -5,6 +5,7 @@ import { useNav } from '@/app/nav'
 import { db } from '@/db/db'
 import { EQUIPMENT_DE, MUSCLE_DE, PATTERN_DE, youtubeUrl } from '@/lib/exercises'
 import { oneRepMax } from '@/features/plan/progression'
+import { setText } from '@/lib/sets'
 import { Row, Screen, Section } from '@/ui'
 import { ExerciseImage } from './ExerciseImage'
 
@@ -44,7 +45,7 @@ export function ExerciseDetail({ id }: { id: string }) {
         <Row title="Equipment" value={ex.requires.length ? ex.requires.map((r) => EQUIPMENT_DE[r]).join(', ') : 'Keins'} />
         {ex.pattern && <Row title="Bewegung" value={PATTERN_DE[ex.pattern]} />}
         <Row title="Niveau" value={{ beginner: 'Einsteiger', intermediate: 'Fortgeschritten', expert: 'Profi' }[ex.level]} />
-        {best ? <Row title="Geschätztes 1RM" value={`${best} kg`} /> : null}
+        {best && ex.load === 'weight' ? <Row title="Geschätztes 1RM" value={`${best} kg`} /> : null}
       </Section>
 
       <div className="mx-4 mt-6 flex gap-3 rounded-[16px] bg-[color-mix(in_srgb,var(--color-sky)_12%,transparent)] p-4">
@@ -98,7 +99,7 @@ export function ExerciseDetail({ id }: { id: string }) {
             <Row
               key={h.date}
               title={new Date(h.date).toLocaleDateString('de-CH', { weekday: 'short', day: 'numeric', month: 'short' })}
-              value={<span className="num">{h.sets.map((s) => (s.seconds ? `${s.seconds}s` : s.weightKg ? `${s.reps}×${s.weightKg}` : s.reps)).join('  ')}</span>}
+              value={<span className="num">{h.sets.map((s) => setText(s, ex)).join('  ')}</span>}
             />
           ))}
         </Section>

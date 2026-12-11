@@ -106,6 +106,17 @@ describe('progression', () => {
   it('reduces weight when clearly failing and hard', () => {
     expect(progressExercise(target, db, sets([6, 5, 5]), 'hard').next.weightKg).toBe(18)
   })
+  it('bodyweight with a vest: raises the extra weight instead of the variant', () => {
+    const pull = catalog.get('Pullups')!
+    const t = { ...target, exerciseId: pull.id, weightKg: 10, repMin: 6, repMax: 10 }
+    const up = progressExercise(t, pull, sets([10, 10, 10], 10))
+    expect(up.swapTo).toBeUndefined()
+    expect(up.next.weightKg).toBe(12.5)
+    expect(progressExercise(t, pull, sets([8, 7, 7], 10)).next.weightKg).toBe(10)
+    expect(progressExercise(t, pull, sets([3, 3, 2], 10), 'hard').next.weightKg).toBe(7.5)
+    // vest taken off: the plan forgets the extra weight
+    expect(progressExercise(t, pull, sets([8, 8, 8], 0)).next.weightKg).toBeUndefined()
+  })
   it('bodyweight: unlocks the harder ladder step', () => {
     const pu = catalog.get('Pushups')!
     const r = progressExercise({ ...target, exerciseId: pu.id, weightKg: undefined }, pu, sets([12, 12, 12], 0))

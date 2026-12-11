@@ -14,6 +14,8 @@ export function effectiveKey(own?: string): string | undefined {
 
 export interface AiItem {
   name: string
+  /** how many pieces (3 apples, 2 croissants); grams and nutrients are for all of them */
+  count?: number
   grams: number
   kcal: number
   protein: number
@@ -46,8 +48,10 @@ async function freeVisionModels(): Promise<string[]> {
 const PROMPT = `Du bist Ernährungsberater. Analysiere das Essen auf dem Foto.
 Liste jede erkennbare Komponente einzeln auf (z.B. Reis, Poulet, Sauce, Salat) mit realistischer Menge in Gramm
 und den Nährwerten für genau diese Menge. Nutze Teller, Besteck und Hände als Grössenreferenz.
+Gleiche Stücke (z.B. 3 Äpfel, 2 Gipfeli, 2 Tassen Kaffee) als EIN Eintrag mit "count" = Anzahl;
+grams und Nährwerte gelten dann für alle Stücke zusammen.
 Antworte NUR mit JSON in diesem Format, ohne weiteren Text:
-{"items":[{"name":"deutscher Name","grams":0,"kcal":0,"protein":0,"carbs":0,"fat":0}],"confidence":0.0}
+{"items":[{"name":"deutscher Name","count":1,"grams":0,"kcal":0,"protein":0,"carbs":0,"fat":0}],"confidence":0.0}
 Wenn kein Essen zu sehen ist: {"items":[],"confidence":0}`
 
 /** Downscale to max 768 px JPEG: faster upload, cheaper for the model, plenty for food. */
@@ -69,7 +73,7 @@ export function parseAiJson(text: string): Omit<AiResult, 'model'> | null {
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : Number.parseFloat(String(v)) || 0)
     const items = (j.items ?? [])
       .filter((i) => i && typeof i.name === 'string' && i.name.trim())
-      .map((i) => ({ name: String(i.name).trim(), grams: Math.round(num(i.grams)), kcal: Math.round(num(i.kcal)), protein: Math.round(num(i.protein) * 10) / 10, carbs: Math.round(num(i.carbs) * 10) / 10, fat: Math.round(num(i.fat) * 10) / 10 }))
+      .map((i) => ({ name: String(i.name).trim(), count: Math.max(1, Math.min(20, Math.round(num(i.count) || 1))), grams: Math.round(num(i.grams)), kcal: Math.round(num(i.kcal)), protein: Math.round(num(i.protein) * 10) / 10, carbs: Math.round(num(i.carbs) * 10) / 10, fat: Math.round(num(i.fat) * 10) / 10 }))
       .filter((i) => i.grams > 0 && i.kcal >= 0)
     return { items, confidence: Math.max(0, Math.min(1, num(j.confidence))) }
   } catch {

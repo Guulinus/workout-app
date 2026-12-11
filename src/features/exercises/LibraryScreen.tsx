@@ -1,9 +1,11 @@
+import { useLiveQuery } from 'dexie-react-hooks'
 import { Search, SlidersHorizontal, X } from 'lucide-react'
 import { useDeferredValue, useMemo, useState } from 'react'
 import { useCatalog, useProfile } from '@/app/hooks'
 import { useNav } from '@/app/nav'
 import { EQUIPMENT_DE, MUSCLE_DE, hasEquipment } from '@/lib/exercises'
-import type { Equipment, Exercise } from '@/lib/types'
+import type { Equipment, Exercise, Session } from '@/lib/types'
+import { db } from '@/db/db'
 import { Chip, Screen } from '@/ui'
 import { offscreen, useProgressive } from '@/ui/progressive'
 import { ExerciseImage } from './ExerciseImage'
@@ -29,6 +31,45 @@ export function filterExercises(list: Exercise[], q: string, group: string | nul
     .filter((e) => !equipment || hasEquipment(e, equipment))
     .filter((e) => !nq || norm(e.title).includes(nq) || norm(e.name).includes(nq))
     .sort((a, b) => Number(b.curated) - Number(a.curated) || a.title.localeCompare(b.title, 'de'))
+}
+
+export type Usage = Map<string, { count: number; last: number }>
+
+/** How often and when you last did each exercise (only sessions with at least one finished set count). */
+export function exerciseUsage(sessions: Session[]): Usage {
+  const out: Usage = new Map()
+  for (const s of sessions) {
+    for (const e of s.exercises) {
+      if (!e.sets.some((x) => x.done)) continue
+      const u = out.get(e.exerciseId) ?? { count: 0, last: 0 }
+      u.count += 1
+      u.last = Math.max(u.last, s.startedAt)
+      out.set(e.exerciseId, u)
+    }
+  }
+  return out
+}
+
+/**
+ * Your exercises on top: "Zuletzt gemacht" (newest first) and "Am häufigsten" (most sessions),
+ * then everything else. Each exercise appears once.
+ */
+export function splitByUsage(list: Exercise[], usage: Usage, n = 5): { recent: Exercise[]; frequent: Exercise[]; rest: Exercise[] } {
+  const used = list.filter((e) => usage.has(e.id))
+  const recent = [...used].sort((a, b) => usage.get(b.id)!.last - usage.get(a.id)!.last || usage.get(b.id)!.count - usage.get(a.id)!.count).slice(0, n)
+  const taken = new Set(recent.map((e) => e.id))
+  const frequent = used
+    .filter((e) => !taken.has(e.id) && usage.get(e.id)!.count >= 2)
+    .sort((a, b) => usage.get(b.id)!.count - usage.get(a.id)!.count || usage.get(b.id)!.last - usage.get(a.id)!.last)
+    .slice(0, n)
+  frequent.forEach((e) => taken.add(e.id))
+  return { recent, frequent, rest: list.filter((e) => !taken.has(e.id)) }
+}
+
+function usageText(u: { count: number; last: number }, now = Date.now()): string {
+  const days = Math.floor((new Date(now).setHours(0, 0, 0, 0) - new Date(u.last).setHours(0, 0, 0, 0)) / 86400000)
+  const when = days <= 0 ? 'heute' : days === 1 ? 'gestern' : days < 14 ? `vor ${days} Tagen` : new Date(u.last).toLocaleDateString('de-CH', { day: 'numeric', month: 'short' })
+  return `Zuletzt ${when}, ${u.count}× gemacht`
 }
 
 export function ExerciseRow({ ex, onClick, right, subtitle }: { ex: Exercise; onClick: () => void; right?: React.ReactNode; subtitle?: React.ReactNode }) {
@@ -67,7 +108,36 @@ export function LibraryScreen({ onPick, title = 'Übungen', back, right }: { onP
     () => filterExercises(all, dq, group, mine && profile ? profile.equipment : null, stretch),
     [all, dq, group, mine, profile, stretch],
   )
-  const { shown: visible, more } = useProgressive(list)
+  // your own exercises first: what you did last and what you do most
+  const sessions = useLiveQuery(() => db.sessions.orderBy('startedAt').reverse().limit(300).toArray(), [])
+  const usage = useMemo(() => exerciseUsage(sessions ?? []), [sessions])
+  // exercises you already did always count as "your equipment" (you had what they need)
+  const withOwn = useMemo(() => {
+    if (!mine || !usage.size) return list
+    const ids = new Set(list.map((e) => e.id))
+    const extra = filterExercises(all, dq, group, null, stretch).filter((e) => usage.has(e.id) && !ids.has(e.id))
+    return extra.length ? [...extra, ...list] : list
+  }, [list, all, dq, group, stretch, mine, usage])
+  const split = useMemo(() => {
+    if (dq.trim()) {
+      // searching: matches you already know come first
+      const known = withOwn.filter((e) => usage.has(e.id)).sort((a, b) => usage.get(b.id)!.count - usage.get(a.id)!.count)
+      return { recent: [], frequent: [], rest: [...known, ...withOwn.filter((e) => !usage.has(e.id))] }
+    }
+    return splitByUsage(withOwn, usage)
+  }, [withOwn, usage, dq])
+  const { shown: visible, more } = useProgressive(split.rest)
+  const pick = (ex: Exercise) => (onPick ? onPick(ex) : push({ name: 'exercise', id: ex.id }))
+  const own = (title: string, items: Exercise[]) =>
+    items.length > 0 && (
+      <>
+        <p className="mx-5 mt-4 text-[13px] font-semibold text-[color:var(--ink-2)]">{title}</p>
+        <div className="mx-4 mt-1.5 overflow-hidden rounded-[14px] bg-[var(--surface)] shadow-[var(--shadow-soft)]">
+          {items.map((ex) => <ExerciseRow key={ex.id} ex={ex} subtitle={usageText(usage.get(ex.id)!)} onClick={() => pick(ex)} />)}
+        </div>
+      </>
+    )
+  const hasOwn = split.recent.length + split.frequent.length > 0
 
   return (
     <Screen title={title} back={back} right={right}>
@@ -104,12 +174,17 @@ export function LibraryScreen({ onPick, title = 'Übungen', back, right }: { onP
           ))}
         </div>
       )}
+      {own('Zuletzt gemacht', split.recent)}
+      {own('Am häufigsten', split.frequent)}
       {visible.length > 0 && (
-        <div className="mx-4 mt-1.5 overflow-hidden rounded-[14px] bg-[var(--surface)] shadow-[var(--shadow-soft)]">
-          {visible.map((ex) => (
-            <ExerciseRow key={ex.id} ex={ex} onClick={() => (onPick ? onPick(ex) : push({ name: 'exercise', id: ex.id }))} />
-          ))}
-        </div>
+        <>
+          {hasOwn && <p className="mx-5 mt-4 text-[13px] font-semibold text-[color:var(--ink-2)]">Alle Übungen</p>}
+          <div className="mx-4 mt-1.5 overflow-hidden rounded-[14px] bg-[var(--surface)] shadow-[var(--shadow-soft)]">
+            {visible.map((ex) => (
+              <ExerciseRow key={ex.id} ex={ex} subtitle={usage.has(ex.id) ? usageText(usage.get(ex.id)!) : undefined} onClick={() => pick(ex)} />
+            ))}
+          </div>
+        </>
       )}
       {more}
       {catalog && list.length === 0 && <p className="mx-8 mt-10 text-center text-[15px] text-[color:var(--ink-2)]">Keine Übung passt zu diesen Filtern. Schalte „Mein Equipment“ aus, um alle zu sehen.</p>}

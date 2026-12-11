@@ -21,7 +21,8 @@ import { Button, Empty, Row, Screen, Section, Segmented, Sheet, Stepper } from '
 export function targetLabel(t: PlanExercise, ex?: Exercise): string {
   if (ex?.load === 'time') return `${t.sets} × ${t.seconds ?? 30} Sek.`
   const reps = t.repMin === t.repMax ? `${t.repMin}` : `${t.repMin}–${t.repMax}`
-  return `${t.sets} × ${reps}${t.weightKg ? ` @ ${t.weightKg} kg` : ''}`
+  const kg = t.weightKg ? (ex?.load === 'bodyweight' ? ` + ${t.weightKg} kg` : ` @ ${t.weightKg} kg`) : ''
+  return `${t.sets} × ${reps}${kg}`
 }
 
 async function savePlan(plan: Plan) {

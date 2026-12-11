@@ -582,12 +582,27 @@ function BarcodeTab({ onPick, onCustom, initialCode }: { onPick: (f: Food) => vo
 
 export type PhotoItem = AiItem & { food?: Food; aiName: string }
 
-type Row = AiItem & { base: number; on: boolean; aiName: string; food?: Food; auto?: boolean; suggest?: Food }
+type Row = AiItem & { base: number; count: number; on: boolean; aiName: string; food?: Food; auto?: boolean; suggest?: Food }
+
+/** "2 ×" with − and +: several of the same thing (3 apples, 2 cups). Changes the amount, not the per-piece size. */
+function CountChip({ count, onChange }: { count: number; onChange: (c: number) => void }) {
+  const set = (c: number) => {
+    haptic('light')
+    onChange(Math.max(1, Math.min(20, c)))
+  }
+  return (
+    <span className="flex items-center rounded-full bg-[var(--fill)] text-[12px] font-semibold">
+      <button aria-label="Ein Stück weniger" disabled={count <= 1} onClick={() => set(count - 1)} className="press grid h-6 w-7 place-items-center disabled:opacity-30"><Minus size={13} strokeWidth={2.8} /></button>
+      <span className="num min-w-[2.2rem] text-center">{count} Stk.</span>
+      <button aria-label="Ein Stück mehr" onClick={() => set(count + 1)} className="press grid h-6 w-7 place-items-center"><Plus size={13} strokeWidth={2.8} /></button>
+    </span>
+  )
+}
 
 function AiItemsCard({ result, onAdd }: { result: AiResult; onAdd: (items: PhotoItem[]) => void }) {
   const settings = useSettings()
   // grams can be adjusted per item; nutrients scale with the amount
-  const [rows, setRows] = useState<Row[]>(() => result.items.map((i) => ({ ...i, base: i.grams, on: true, aiName: i.name })))
+  const [rows, setRows] = useState<Row[]>(() => result.items.map((i) => ({ ...i, base: i.grams, count: i.count ?? 1, on: true, aiName: i.name })))
   const [scanFor, setScanFor] = useState<number | null>(null)
   const [looking, setLooking] = useState(false)
   const update = (k: number, patch: Partial<Row>) => setRows((rs) => rs.map((x, j) => (j === k ? { ...x, ...patch } : x)))
@@ -665,12 +680,13 @@ function AiItemsCard({ result, onAdd }: { result: AiResult; onAdd: (items: Photo
             <div className="flex items-center gap-3">
               <button aria-label={r.on ? 'Abwählen' : 'Auswählen'} onClick={() => update(k, { on: !r.on })} className={cx('grid h-6 w-6 shrink-0 place-items-center rounded-full border-2', r.on ? 'border-[color:var(--color-sage)] bg-[var(--color-sage)] text-white' : 'border-[color:var(--ink-3)]')}>{r.on && <Check size={14} strokeWidth={3} />}</button>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[16px] font-medium">{r.name}</div>
+                <div className="truncate text-[16px] font-medium">{r.count > 1 ? `${r.count} × ` : ''}{r.name}</div>
                 <div className="num text-[13px] text-[color:var(--ink-2)]">{r.kcal} kcal, {fmt(r.protein)} g Protein</div>
               </div>
               <Stepper value={r.grams} step={r.grams >= 100 ? 10 : 5} min={5} max={2000} format={(v) => `${v} g`} onChange={(v) => update(k, { grams: v })} />
             </div>
             <div className="ml-9 mt-1.5 flex flex-wrap items-center gap-1.5">
+              <CountChip count={r.count} onChange={(c) => update(k, { count: c, grams: Math.max(1, Math.round((r.grams / r.count) * c)) })} />
               {r.food ? (
                 <span className="flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--color-sage)_16%,transparent)] py-1 pl-2.5 pr-1 text-[12px] font-semibold text-[color:var(--color-sage)]">
                   <Check size={13} strokeWidth={3} />{r.auto ? 'Dein Produkt, automatisch' : 'Genaue Werte vom Barcode'}
@@ -689,7 +705,7 @@ function AiItemsCard({ result, onAdd }: { result: AiResult; onAdd: (items: Photo
         ))}
       </Section>
       <div className="mx-4 mt-3">
-        <Button className="w-full" icon={looking ? Loader2 : Plus} disabled={looking || !scaled.some((r) => r.on)} onClick={() => onAdd(scaled.filter((r) => r.on).map((r) => ({ name: r.name, grams: r.grams, kcal: r.kcal, protein: r.protein, carbs: r.carbs, fat: r.fat, food: r.food, aiName: r.aiName })))}>
+        <Button className="w-full" icon={looking ? Loader2 : Plus} disabled={looking || !scaled.some((r) => r.on)} onClick={() => onAdd(scaled.filter((r) => r.on).map((r) => ({ name: r.count > 1 ? `${r.count} × ${r.name}` : r.name, grams: r.grams, kcal: r.kcal, protein: r.protein, carbs: r.carbs, fat: r.fat, food: r.food, aiName: r.aiName })))}>
           {fmt(total.kcal)} kcal eintragen
         </Button>
       </div>
@@ -995,6 +1011,15 @@ function HealthCard({ food }: { food: Food }) {
   )
 }
 
+/** "Stück", "Tasse", "Portion (30 g)" from a food's portion label, if it has a portion. */
+export function portionName(food: Food): string | undefined {
+  if (!food.servingG) return undefined
+  const l = (food.servingLabel ?? '').trim()
+  // "1 Stück" → "1 Stück"; OFF labels like "30 g" or "1 bar (40 g)" → "1 Portion"
+  if (!l || /^\d+([.,]\d+)?\s*(g|ml)$/i.test(l)) return '1 Portion'
+  return l
+}
+
 export function FoodScreen({ food, meal: initialMeal, date, entryId, grams: initialGrams }: { food: Food; meal: Meal; date: string; entryId?: string; grams?: number }) {
   const popToRoot = useNav((s) => s.popToRoot)
   const stored = useLiveQuery(() => db.foods.get(food.id), [food.id])
@@ -1004,6 +1029,9 @@ export function FoodScreen({ food, meal: initialMeal, date, entryId, grams: init
   const n = forAmount(food.per100, grams)
   const unit = food.unit ?? 'g'
   const presets = [...new Set([food.servingG, 50, 100, 150, 200].filter((x): x is number => !!x))].slice(0, 4)
+  // "3 × 1 Stück": pieces, cups, bottles. Only when the food has a known portion.
+  const piece = portionName(food)
+  const count = food.servingG ? Math.max(1, Math.round(grams / food.servingG)) : 0
 
   const add = async () => {
     await rememberFood(food)
@@ -1041,6 +1069,15 @@ export function FoodScreen({ food, meal: initialMeal, date, entryId, grams: init
             </button>
           ))}
         </div>
+        {piece && food.servingG && (
+          <div className="mt-3 flex items-center justify-between rounded-[14px] bg-[var(--fill)] py-1.5 pl-3.5 pr-1.5">
+            <div className="min-w-0">
+              <div className="text-[15px] font-semibold">Anzahl</div>
+              <div className="num truncate text-[12px] text-[color:var(--ink-2)]">{piece} = {fmt(food.servingG)} {unit}</div>
+            </div>
+            <Stepper value={count} min={1} max={30} format={(v) => `${v} ×`} onChange={(v) => setGrams(Math.round(v * food.servingG!))} />
+          </div>
+        )}
         <div className="mt-4 grid grid-cols-3 gap-2">
           {MACROS.map((m) => (
             <div key={m.key} className="rounded-[14px] p-3" style={{ background: `color-mix(in srgb, ${m.color} 12%, transparent)` }}>

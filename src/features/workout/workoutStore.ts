@@ -46,10 +46,16 @@ export async function lastNote(exerciseId: string): Promise<string | undefined> 
   return undefined
 }
 
+/** Extra weight (vest, belt) on bodyweight exercises: from the plan or from last time. */
+function extraKg(t: PlanExercise, last: SetLog[] | undefined, i: number): number | undefined {
+  const kg = t.weightKg ?? last?.[i]?.weightKg ?? last?.find((s) => s.weightKg)?.weightKg
+  return kg && kg > 0 ? kg : undefined
+}
+
 function initialSets(t: PlanExercise, ex: Exercise | undefined, last?: SetLog[]): SetLog[] {
   return Array.from({ length: t.sets }, (_, i) => ({
     reps: ex?.load === 'time' ? 1 : (last?.[i]?.reps ?? t.repMin),
-    weightKg: ex?.load === 'weight' ? (t.weightKg ?? last?.[i]?.weightKg ?? 0) : undefined,
+    weightKg: ex?.load === 'weight' ? (t.weightKg ?? last?.[i]?.weightKg ?? 0) : ex?.load === 'bodyweight' ? extraKg(t, last, i) : undefined,
     seconds: ex?.load === 'time' ? (t.seconds ?? 30) : undefined,
     done: false,
   }))
@@ -92,9 +98,9 @@ export function freeSession(): Session {
   return { id: uid(), dayName: 'Freies Training', startedAt: Date.now(), exercises: [] }
 }
 
-export function newExerciseEntry(ex: Exercise, restSec: number): SessionExercise {
+export function newExerciseEntry(ex: Exercise, restSec: number, last?: SetLog[]): SessionExercise {
   const target: PlanExercise = { exerciseId: ex.id, sets: 3, repMin: 8, repMax: 12, restSec, seconds: ex.load === 'time' ? 30 : undefined }
-  return { exerciseId: ex.id, target, sets: initialSets(target, ex) }
+  return { exerciseId: ex.id, target, sets: initialSets(target, ex, last) }
 }
 
 /**
@@ -106,7 +112,10 @@ export async function completeSession(session: Session, feedback: Feedback, cata
   const notes: ProgressNote[] = []
   const before = await db.sessions.toArray()
   for (const r of newRecords(finished, before)) {
-    notes.push({ exerciseId: r.exerciseId, title: `Neuer Rekord: ${catalog.get(r.exerciseId)?.title ?? ''}`, message: r.text })
+    const ex = catalog.get(r.exerciseId)
+    // weighted pull-ups etc.: "8 Wdh. mit +10 kg" instead of a 1RM of the vest
+    const message = ex?.load === 'bodyweight' && r.set ? `${r.set.reps} Wdh. mit +${r.set.weight} kg` : r.text
+    notes.push({ exerciseId: r.exerciseId, title: `Neuer Rekord: ${ex?.title ?? ''}`, message })
   }
   await db.transaction('rw', [db.sessions, db.plans, db.profile], async () => {
     await db.sessions.put(finished)

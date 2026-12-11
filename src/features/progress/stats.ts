@@ -35,18 +35,18 @@ export function personalRecords(sessions: Session[]): Map<string, Record_> {
 }
 
 /** Records broken by `session` compared to everything before it. */
-export function newRecords(session: Session, before: Session[]): { exerciseId: string; text: string }[] {
+export function newRecords(session: Session, before: Session[]): ReturnType<typeof recordsAgainst> {
   return recordsAgainst(session, personalRecords(before))
 }
 
 /** Same as newRecords, but against an already computed record map (fast path). */
-export function recordsAgainst(session: Session, prev: Map<string, Record_>): { exerciseId: string; text: string }[] {
+export function recordsAgainst(session: Session, prev: Map<string, Record_>): { exerciseId: string; text: string; set?: { reps: number; weight: number } }[] {
   const now = personalRecords([session])
-  const out: { exerciseId: string; text: string }[] = []
+  const out: { exerciseId: string; text: string; set?: { reps: number; weight: number } }[] = []
   for (const [id, r] of now) {
     const p = prev.get(id)
     if (!p) continue // first time doing it is not a "record"
-    if (r.e1rm && (!p.e1rm || r.e1rm.value > p.e1rm.value)) out.push({ exerciseId: id, text: `${r.e1rm.reps} × ${r.e1rm.weight} kg (1RM ≈ ${r.e1rm.value} kg)` })
+    if (r.e1rm && (!p.e1rm || r.e1rm.value > p.e1rm.value)) out.push({ exerciseId: id, text: `${r.e1rm.reps} × ${r.e1rm.weight} kg (1RM ≈ ${r.e1rm.value} kg)`, set: { reps: r.e1rm.reps, weight: r.e1rm.weight } })
     else if (r.maxReps && (!p.maxReps || r.maxReps.value > p.maxReps.value) && !r.e1rm) out.push({ exerciseId: id, text: `${r.maxReps.value} Wiederholungen` })
     else if (r.maxSeconds && (!p.maxSeconds || r.maxSeconds.value > p.maxSeconds.value)) out.push({ exerciseId: id, text: `${r.maxSeconds.value} Sekunden` })
   }

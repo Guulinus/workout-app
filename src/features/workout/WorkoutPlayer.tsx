@@ -1,6 +1,6 @@
 import { buildSkillSession, skillById } from '@/features/skills/skillLogic'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeftRight, BookmarkPlus, Camera, Check, ChevronLeft, Flame, ChevronRight, Info, Link2, MoreHorizontal, Pause, PenLine, Play, Plus, ShieldCheck, SkipForward, Trash2, Unlink, X } from 'lucide-react'
+import { ArrowLeftRight, Weight, BookmarkPlus, Camera, Check, ChevronLeft, Flame, ChevronRight, Info, Link2, MoreHorizontal, Pause, PenLine, Play, Plus, ShieldCheck, SkipForward, Trash2, Unlink, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useActivePlan, useCatalog, useNow, useProfile, useSettings } from '@/app/hooks'
 import { useNav } from '@/app/nav'
@@ -12,6 +12,7 @@ import { warmupSets } from '@/features/plan/progression'
 import { ExerciseImage } from '@/features/exercises/ExerciseImage'
 import { ExerciseRow, LibraryScreen } from '@/features/exercises/LibraryScreen'
 import { platesFor, targetLabel } from '@/features/training/TrainingScreens'
+import { setText } from '@/lib/sets'
 import { Button, Row, Section, Sheet, cx } from '@/ui'
 import { db, getSettings, saveSettings } from '@/db/db'
 import { CameraCounter } from '@/features/camera/LazyCamera'
@@ -217,6 +218,8 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
   const [menu, setMenu] = useState(false)
   const [info, setInfo] = useState(false)
   const [swap, setSwap] = useState(false)
+  /** exercises (by index) where you switched on extra weight (vest, belt) */
+  const [vestOn, setVestOn] = useState<Record<number, boolean>>({})
   const [picker, setPicker] = useState(false)
   const [finishing, setFinishing] = useState(false)
   const [discard, setDiscard] = useState(false)
@@ -374,6 +377,7 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
 
   const alternatives = ex?.pattern && ex.pattern !== 'skill' && profile && catalog ? candidates(ex.pattern, profile, catalog).filter((e) => e.id !== ex.id) : []
   const lastSets = cur ? last[cur.exerciseId] : undefined
+  const vest = !!cur && ex?.load === 'bodyweight' && (vestOn[w.current] ?? cur.sets.some((x) => (x.weightKg ?? 0) > 0))
 
   return (
     <div ref={rootRef} className={cx('page-bg fixed inset-0 z-40 flex flex-col shadow-[0_-10px_40px_rgba(0,0,0,0.25)]', closing && 'pointer-events-none')} style={{ transform: 'translate3d(0,100%,0)' }} onPointerDown={unlockAudio}>
@@ -438,7 +442,7 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
                   </div>
                   {lastSets && (
                     <p className="num mx-5 mt-3 text-[14px] text-[color:var(--ink-2)]">
-                      Letztes Mal: {lastSets.map((s) => (s.seconds ? `${s.seconds}s` : s.weightKg ? `${s.reps}×${s.weightKg}` : s.reps)).join(', ')}
+                      Letztes Mal: {lastSets.map((s) => setText(s, ex)).join(', ')}
                     </p>
                   )}
                   {session && catalog && <WarmupHint ex={ex} entryIndex={w.current} session={session} catalog={catalog} />}
@@ -458,7 +462,7 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
                   <div className="mx-4 mt-3 overflow-hidden rounded-[16px] bg-[var(--surface)] shadow-[var(--shadow-soft)]">
                     <div className="grid grid-cols-[2.2rem_1fr_1fr_3rem] items-center gap-2 px-3 pb-1 pt-2.5 text-[12px] font-medium text-[color:var(--ink-3)]">
                       <span>Satz</span>
-                      <span className="text-center">{ex.load === 'weight' ? 'kg' : ''}</span>
+                      <span className="text-center">{ex.load === 'weight' ? 'kg' : vest ? '+ kg' : ''}</span>
                       <span className="text-center">{ex.load === 'time' ? 'Sekunden' : 'Wdh.'}</span>
                       <span />
                     </div>
@@ -467,6 +471,8 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
                         <button onClick={() => { if (s.done || cur.sets.length <= 1 || !session) return; const snap = session; const at = w.current; w.removeSet(w.current, si); undoable(`Satz ${si + 1} entfernt`, () => w.restore(snap, at)) }} className="num text-left text-[17px] font-semibold text-[color:var(--ink-2)]" aria-label={`Satz ${si + 1} entfernen`}>{si + 1}</button>
                         {ex.load === 'weight' ? (
                           <NumInput label={`Gewicht Satz ${si + 1}`} step={0.5} value={s.weightKg} done={s.done} onChange={(v) => w.updateSet(w.current, si, { weightKg: v })} />
+                        ) : vest ? (
+                          <NumInput label={`Zusatzgewicht Satz ${si + 1}`} step={0.5} value={s.weightKg} done={s.done} onChange={(v) => w.updateSet(w.current, si, { weightKg: v > 0 ? v : undefined })} />
                         ) : <span />}
                         {ex.load === 'time' ? (
                           <div className="flex items-center gap-1">
@@ -488,9 +494,27 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
                       </div>
                     ))}
                     {ex.load === 'weight' && <WeightPad ex={ex} sets={cur.sets} onSet={(si, kg) => w.updateSet(w.current, si, { weightKg: kg })} />}
-                    <button onClick={() => w.addSet(w.current)} className="flex h-11 w-full items-center justify-center gap-1.5 border-t border-[color:var(--line)] text-[15px] font-medium text-[color:var(--accent)] active:bg-[var(--fill)]">
-                      <Plus size={18} /> Satz hinzufügen
-                    </button>
+                    <div className="flex border-t border-[color:var(--line)]">
+                      <button onClick={() => w.addSet(w.current)} className="flex h-11 flex-1 items-center justify-center gap-1.5 text-[15px] font-medium text-[color:var(--accent)] active:bg-[var(--fill)]">
+                        <Plus size={18} /> Satz hinzufügen
+                      </button>
+                      {ex.load === 'bodyweight' && (
+                        <button
+                          onClick={() => {
+                            haptic('light')
+                            if (vest) {
+                              cur.sets.forEach((x, si) => !x.done && x.weightKg && w.updateSet(w.current, si, { weightKg: undefined }))
+                              setVestOn((v) => ({ ...v, [w.current]: false }))
+                            } else setVestOn((v) => ({ ...v, [w.current]: true }))
+                          }}
+                          aria-pressed={vest}
+                          className={cx('flex h-11 flex-1 items-center justify-center gap-1.5 border-l border-[color:var(--line)] text-[15px] font-medium active:bg-[var(--fill)]', vest ? 'text-[color:var(--ink-2)]' : 'text-[color:var(--accent)]')}
+                        >
+                          <Weight size={17} /> {vest ? 'Ohne Zusatzgewicht' : 'Zusatzgewicht'}
+                        </button>
+                      )}
+                    </div>
+                    {vest && <p className="border-t border-[color:var(--line)] px-3 py-2 text-[12px] text-[color:var(--ink-3)]">Gewichtsweste, Dip-Gürtel oder Rucksack: trag das Extra-Gewicht ein. Es zählt für Fortschritt und Rang.</p>}
                   </div>
 
                   {cur.sets.some((x) => !x.done) && (
@@ -660,8 +684,9 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
             right={<button onClick={() => setPicker(false)} className="press p-2 text-[17px] font-semibold text-[color:var(--accent)]">Fertig</button>}
             onPick={(ex) => {
               if (!session) return
-              w.addExercise(newExerciseEntry(ex, settings.restDefaultSec))
               setPicker(false)
+              // reps and weights (also a vest) from the last time you did it
+              void lastPerformance(ex.id).then((last) => w.addExercise(newExerciseEntry(ex, settings.restDefaultSec, last)))
             }}
           />
         </div>
