@@ -124,7 +124,8 @@ export function CameraCounter({
     localStorage.setItem('forge.camHidden', next ? '1' : '0')
   }
   useEffect(() => localStorage.setItem(CAM_USED, '1'), [])
-  useBlackStatusBar()
+  // black only while the picture shows; without it the screen looks like the rest of the app
+  useBlackStatusBar(!hidden)
 
   // ---------- camera stream ----------
   // bumped to open the camera again (iOS ends or freezes it when you leave the app)
@@ -432,16 +433,16 @@ export function CameraCounter({
 
   return (
     <Portal>
-    <motion.div className="fixed inset-0 z-[70] bg-black text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+    <motion.div className={cx('fixed inset-0 z-[70] transition-colors duration-300', hidden ? 'cam-plain bg-[var(--bg)] text-[color:var(--ink)]' : 'bg-black text-white')} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
       {/* the whole camera image (what the detection sees), blurred copy fills the edges */}
       <video ref={bgRef} playsInline muted autoPlay aria-hidden className={cx('absolute inset-0 h-full w-full scale-110 object-cover blur-2xl transition-opacity duration-500', mirror && '-scale-x-110', videoOn && !hidden ? 'opacity-50' : 'opacity-0')} />
       <video ref={videoRef} playsInline muted autoPlay onPlaying={() => setVideoOn(true)} className={cx('absolute inset-0 h-full w-full object-contain transition-opacity duration-500', mirror && '-scale-x-100', videoOn && !hidden ? 'opacity-100' : 'opacity-0')} />
       <canvas ref={canvasRef} className={cx('absolute inset-0 h-full w-full object-contain transition-opacity duration-300', mirror && '-scale-x-100', hidden && 'opacity-0')} />
       {hidden && (
-        <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center gap-2 text-white/45">
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center gap-2 text-[color:var(--ink-3)]">
           <EyeOff size={34} />
           <span className="text-[15px] font-medium">{phase === 'setup' ? 'Kamerabild aus, die Erkennung läuft' : 'Kamerabild aus, es zählt weiter'}</span>
-          <span className={cx('mt-1 h-2.5 w-2.5 rounded-full', loading ? 'animate-pulse bg-white/50' : out.status === 'searching' ? 'bg-[#ffd60a]' : 'bg-[#30d158]')} aria-hidden />
+          <span className={cx('mt-1 h-2.5 w-2.5 rounded-full', loading ? 'animate-pulse bg-[var(--ink-3)]' : out.status === 'searching' ? 'bg-[#ffd60a]' : 'bg-[#30d158]')} aria-hidden />
         </div>
       )}
       <AnimatePresence>
@@ -457,8 +458,8 @@ export function CameraCounter({
           />
         )}
       </AnimatePresence>
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-black/60 to-transparent" />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-72 bg-gradient-to-t from-black/75 to-transparent" />
+      {!hidden && <div className="pointer-events-none absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-black/60 to-transparent" />}
+      {!hidden && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-72 bg-gradient-to-t from-black/75 to-transparent" />}
 
       {/* top bar */}
       <div className="pt-safe absolute inset-x-0 top-0 flex items-center justify-between px-4">
@@ -494,7 +495,7 @@ export function CameraCounter({
             <div className="text-[17px] font-semibold text-white/70">Pause</div>
             <div className="relative mt-3 grid h-[210px] w-[210px] place-items-center">
               <svg viewBox="0 0 100 100" className="absolute inset-0 -rotate-90">
-                <circle cx="50" cy="50" r="45" fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="6" />
+                <circle cx="50" cy="50" r="45" fill="none" stroke={hidden ? 'var(--line)' : 'rgba(255,255,255,0.15)'} strokeWidth="6" />
                 <circle cx="50" cy="50" r="45" fill="none" stroke={accent} strokeWidth="6" strokeLinecap="round" strokeDasharray={2 * Math.PI * 45} strokeDashoffset={2 * Math.PI * 45 * (1 - restLeft / Math.max(1, restSec))} style={{ transition: 'stroke-dashoffset 250ms linear' }} />
               </svg>
               <span className="num text-[76px] font-bold leading-none">{restLeft}</span>

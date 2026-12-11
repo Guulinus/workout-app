@@ -150,3 +150,20 @@ describe('what you need for the next rank', () => {
     expect(step(avg)).toBeGreaterThan(step(groups.reduce((a, g) => a + g.score, 0) / 6))
   })
 })
+
+describe('weight vest on bodyweight exercises', () => {
+  const cat = new Map(catalog)
+  const pull = cat.get('Pullups')!
+  const me = { weightKg: 80, sex: 'male' as const }
+  it('scores higher with extra weight than without', () => {
+    expect(setScore(pull, 8, 10, me)!).toBeGreaterThan(setScore(pull, 8, undefined, me)!)
+    expect(setScore(pull, 8, 20, me)!).toBeGreaterThan(setScore(pull, 8, 10, me)!)
+  })
+  it('the vest alternative of a requirement reaches the same score', () => {
+    for (const score of [3.2, 5.6, 6.8]) {
+      const need = requirement(pull, score, me, 8)!
+      expect(setScore(pull, need.reps, undefined, me)!).toBeGreaterThanOrEqual(score - 1e-9)
+      if (need.vest) expect(setScore(pull, need.vest.reps, need.vest.kg, me)!).toBeGreaterThanOrEqual(score - 1e-9)
+    }
+  })
+})

@@ -142,6 +142,8 @@ export interface Plan {
 }
 
 export interface PlanBasis {
+  /** version of the plan generator that made it */
+  v?: number
   goal: Goal
   days: number
   minutes: number

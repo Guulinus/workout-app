@@ -510,3 +510,31 @@ button {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* camera counter with the picture switched off: same look as the rest of the app */
+.cam-plain .text-white\/90,
+.cam-plain .text-white\/70,
+.cam-plain .text-white\/60 {
+  color: var(--ink-2);
+}
+.cam-plain .bg-black\/40,
+.cam-plain .bg-black\/55,
+.cam-plain .bg-black\/60,
+.cam-plain .bg-white\/15 {
+  background: var(--fill);
+}
+.cam-plain .bg-black\/70 {
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+}
+.cam-plain .text-white {
+  color: var(--ink);
+}
+.cam-plain .bg-white.text-black {
+  background: var(--accent);
+  color: #fff;
+}
+.cam-plain .drop-shadow,
+.cam-plain [class*='drop-shadow-'] {
+  filter: none;
+}
+

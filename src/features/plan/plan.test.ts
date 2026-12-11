@@ -204,3 +204,21 @@ describe('smarter plans', () => {
     expect(warmupSets(20, true)).toEqual([])
   })
 })
+
+import { setupOf } from './generator'
+describe('exercises that fit together', () => {
+  const home = { ...base, experience: 'beginner' as const, daysPerWeek: 3, minutesPerSession: 45, equipment: ['bodyweight', 'barbell', 'dumbbell', 'bench'] as Profile['equipment'] }
+  it('keeps one setup per day where it can (barbell day stays on the barbell)', () => {
+    const plan = generatePlan(home, catalog)
+    const a = plan.days[0].exercises.map((e) => setupOf(catalog.get(e.exerciseId)!))
+    expect(a.filter((x) => x === a[0]).length).toBeGreaterThanOrEqual(a.length - 1)
+  })
+  it('no heavy deadlift or back squat as an extra exercise', () => {
+    for (const d of generatePlan(home, catalog).days) {
+      for (const e of d.exercises.slice(2)) expect(['Barbell_Deadlift', 'Barbell_Squat']).not.toContain(e.exerciseId)
+    }
+  })
+  it('plans know which generator made them', () => {
+    expect(generatePlan(home, catalog).basis?.v).toBe(2)
+  })
+})

@@ -44,6 +44,7 @@ export type Route =
   | { name: 'settings' }
   | { name: 'ranks' }
   | { name: 'rankGroup'; group: RankGroup }
+  | { name: 'level' }
   | { name: 'notify' }
 
 /** A screen in a tab's stack. `k` is a stable key for animations. */

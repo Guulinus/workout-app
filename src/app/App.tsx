@@ -18,6 +18,7 @@ import { BadgesScreen, PhotosScreen, ProgressScreen, RecordsScreen } from '@/fea
 import { TimerScreen } from '@/features/training/TimerScreen'
 import { SettingsScreen } from '@/features/profile/SettingsScreen'
 import { RankGroupScreen, RankSync, RanksScreen } from '@/features/progress/RankViews'
+import { LevelScreen } from '@/features/progress/LevelScreen'
 import { AddFoodScreen, FoodScreen, NutritionGoalsScreen, NutritionScreen, TargetsSync } from '@/features/nutrition/NutritionScreens'
 import { AppearanceScreen, DataScreen, DisplayInfoScreen, EditProfileScreen, EquipmentScreen, ProfileScreen, TrainingSettingsScreen } from '@/features/profile/ProfileScreens'
 import { useWorkout } from '@/features/workout/workoutStore'
@@ -143,6 +144,8 @@ const RouteView = memo(function RouteView({ route, tab }: { route: Route; tab: T
       return <NotifyScreen />
     case 'rankGroup':
       return <RankGroupScreen group={route.group} />
+    case 'level':
+      return <LevelScreen />
   }
 })
 

@@ -104,7 +104,8 @@ export function candidates(pattern: Pattern, profile: Profile, catalog: Map<stri
     if (e.requires.includes('machine') || e.requires.includes('cable')) s -= 0.5
     const levelIdx = { beginner: 0, intermediate: 1, expert: 2 }[e.level]
     const expIdx = { beginner: 0, intermediate: 1, advanced: 2 }[profile.experience]
-    s -= Math.abs(levelIdx - expIdx) * 0.3
+    // too hard is worse than too easy: a beginner should not start with expert lifts
+    s -= levelIdx > expIdx ? (levelIdx - expIdx) * 1.2 : (expIdx - levelIdx) * 0.3
     return s
   }
   return list.sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))
@@ -162,8 +163,11 @@ export interface GenerateOptions {
 }
 
 /** What the plan depends on: when one of these changes, the plan should be made again. */
+/** Bump when the generator gets clearly better: older plans are offered an update once. */
+export const PLAN_VERSION = 2
+
 export function planBasis(p: Profile): PlanBasis {
-  return { goal: p.goal, days: p.daysPerWeek, minutes: p.minutesPerSession, equipment: [...p.equipment].sort().join(','), limitations: [...p.limitations].sort().join(','), experience: p.experience }
+  return { v: PLAN_VERSION, goal: p.goal, days: p.daysPerWeek, minutes: p.minutesPerSession, equipment: [...p.equipment].sort().join(','), limitations: [...p.limitations].sort().join(','), experience: p.experience }
 }
 
 /** Human readable list of what changed since the plan was made (empty = still fits). */
@@ -301,6 +305,39 @@ export function balanceVolume(days: PlanDay[], profile: Profile): PlanDay[] {
   return out
 }
 
+/** What you have to set up for an exercise: one station per training is easiest. */
+export function setupOf(e: Exercise): string {
+  const r = e.requires
+  if (r.includes('barbell') || r.includes('ezbar')) return 'barbell'
+  if (r.includes('dumbbell')) return 'dumbbell'
+  if (r.includes('kettlebell')) return 'kettlebell'
+  if (r.includes('machine')) return 'machine'
+  if (r.includes('cable')) return 'cable'
+  if (r.includes('bands')) return 'bands'
+  if (r.includes('pullupbar')) return 'bar'
+  return 'body'
+}
+
+/** The heaviest lifts: as the main lift of a day yes, as an extra after squats no. */
+const HEAVY = new Set(['Barbell_Deadlift', 'Barbell_Squat', 'Sumo_Deadlift', 'Front_Barbell_Squat'])
+
+/**
+ * Among the good candidates (close to the best), the ones that use what you already set up
+ * today come first, e.g. barbell rows after barbell squats instead of switching to dumbbells.
+ */
+function preferSetup(list: Exercise[], today: Map<string, number>, isMain: boolean): Exercise[] {
+  let out = list
+  if (!isMain) {
+    const light = out.filter((e) => !HEAVY.has(e.id))
+    if (light.length) out = [...light, ...out.filter((e) => HEAVY.has(e.id))]
+  }
+  if (!today.size || out.length < 2) return out
+  const near = out.slice(0, 4)
+  const rank = (e: Exercise) => today.get(setupOf(e)) ?? 0
+  const sortedNear = [...near].sort((a, b) => rank(b) - rank(a))
+  return [...sortedNear, ...out.slice(4)]
+}
+
 export function generatePlan(profile: Profile, catalog: Map<string, Exercise>, opts: GenerateOptions = {}): Plan {
   const block = opts.block ?? 1
   const count = exerciseCount(profile.minutesPerSession)
@@ -309,6 +346,8 @@ export function generatePlan(profile: Profile, catalog: Map<string, Exercise>, o
   const week = new Set<string>()
   const days: PlanDay[] = templatesFor(profile.daysPerWeek).map(({ t, variant }) => {
     const used = new Set<string>()
+    /** setups used today and how often (barbell, dumbbell, ...) */
+    const setups = new Map<string, number>()
     const exercises: PlanExercise[] = []
     let slots = t.slots.slice(0, count)
     if (profile.goal === 'fatloss' && count >= 4 && !slots.includes('conditioning')) slots = [...slots.slice(0, count - 1), 'conditioning']
@@ -326,6 +365,7 @@ export function generatePlan(profile: Profile, catalog: Map<string, Exercise>, o
           if (fresh.length) list = fresh
         }
         if (list.length === 0) continue
+        list = preferSetup(list, setups, isMain)
         const hasWeighted = list.some((e) => e.load === 'weight')
         if (!hasWeighted) {
           chosen = (variant === 0 ? pickBodyweightStart(p, profile, list) : undefined) ?? list[(variant + (isMain ? 0 : block - 1)) % list.length]
@@ -342,6 +382,7 @@ export function generatePlan(profile: Profile, catalog: Map<string, Exercise>, o
       if (!chosen) return
       used.add(chosen.id)
       week.add(chosen.id)
+      setups.set(setupOf(chosen), (setups.get(setupOf(chosen)) ?? 0) + 1)
       const d = isMain ? dose.main : dose.acc
       let sets = d.sets
       if (profile.experience === 'beginner' && !isMain) sets = Math.max(2, sets - 1)

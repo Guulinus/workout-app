@@ -5,7 +5,7 @@ import { useActivePlan, useCatalog, useProfile, useSetting } from '@/app/hooks'
 import { useNav } from '@/app/nav'
 import { db, getSettings, saveSettings } from '@/db/db'
 import type { Exercise, Plan, PlanExercise, Profile, Session, WorkoutTemplate } from '@/lib/types'
-import { VOLUME_DE, basisChanges, bestLifts, candidates, generatePlan, isDeloadWeek, nextBlock, volumeRange, weeklyVolume, type VolumeGroup } from '@/features/plan/generator'
+import { VOLUME_DE, basisChanges, bestLifts, candidates, generatePlan, isDeloadWeek, nextBlock, PLAN_VERSION, volumeRange, weeklyVolume, type VolumeGroup } from '@/features/plan/generator'
 import { oneRepMax } from '@/features/plan/progression'
 import { ExerciseImage } from '@/features/exercises/ExerciseImage'
 import { ExerciseRow, LibraryScreen } from '@/features/exercises/LibraryScreen'
@@ -49,7 +49,7 @@ function PlanFitBanner() {
   if (!plan || !profile || !catalog) return null
   const changed = basisChanges(plan, profile)
   // plans from before the smarter generator: offer the upgrade once
-  const old = !plan.basis
+  const old = (plan.basis?.v ?? 1) < PLAN_VERSION
   if (!changed.length && !old) return null
   return (
     <section className="mx-4 mt-3 rounded-[18px] bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] p-4">
@@ -57,7 +57,7 @@ function PlanFitBanner() {
       <p className="mt-0.5 text-[14px] text-[color:var(--ink-2)]">
         {changed.length
           ? `Geändert: ${changed.join(', ')}. Ein neuer Plan übernimmt deine Gewichte aus den letzten Trainings.`
-          : 'Forge verteilt die Sätze jetzt gleichmässig auf alle Muskeln und nimmt Startgewichte aus deinem Verlauf. Dein Verlauf und deine Rekorde bleiben.'}
+          : 'Übungen passen jetzt besser zu dir und zueinander: pro Training möglichst ein Setup (z. B. alles mit der Langhantel), keine schweren Kreuzheben direkt nach Kniebeugen, Sätze gleichmässig auf alle Muskeln und Gewichte aus deinem Verlauf. Dein Verlauf und deine Rekorde bleiben.'}
       </p>
       <Button className="mt-3 w-full" size="md" icon={RefreshCw} disabled={busy} onClick={async () => { setBusy(true); await rebuildPlan(profile, catalog); haptic('medium'); toast('Plan angepasst'); setBusy(false) }}>
         Plan jetzt anpassen

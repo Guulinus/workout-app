@@ -9,7 +9,7 @@ import { toast } from '@/ui/feedback'
 import { ArrowDownRight, ArrowUpRight, Hourglass, TrendingUp } from 'lucide-react'
 import { hasEquipment, isAllowed } from '@/lib/exercises'
 import type { Exercise } from '@/lib/types'
-import { GRACE_DAYS, GROUP_DE, GROUP_PATTERNS, STARTER, TIERS, computeRanks, diffRanks, fade, nextStepScore, nextTierScore, overallPath, ranksWith, requirement, setScore, stepHint, stepLabel, tierOf, type GroupRank, type RankGroup, type Requirement } from './ranks'
+import { GRACE_DAYS, GROUP_DE, GROUP_PATTERNS, STARTER, TIERS, computeRanks, diffRanks, fade, nextStepScore, nextTierScore, overallPath, ranksWith, requirement, setDetail, setScore, stepHint, stepLabel, tierOf, type GroupRank, type RankGroup, type Requirement } from './ranks'
 import { Emblem } from './Celebration'
 import { levelFromXp, totalXp } from './xp'
 
@@ -66,7 +66,7 @@ export function RankCard() {
   const t = tierOf(ranks.overall)
   const next = TIERS[Math.min(TIERS.length - 1, t.index + 1)]
   return (
-    <button onClick={() => { haptic(); push({ name: 'ranks' }) }} className="press mx-4 mt-4 block w-[calc(100%-2rem)] rounded-[22px] bg-[var(--surface)] p-5 text-left shadow-[var(--shadow-soft)]">
+    <div role="button" tabIndex={0} onClick={() => { haptic(); push({ name: 'ranks' }) }} onKeyDown={(e) => e.key === 'Enter' && push({ name: 'ranks' })} className="press mx-4 mt-4 block w-[calc(100%-2rem)] cursor-pointer rounded-[22px] bg-[var(--surface)] p-5 text-left shadow-[var(--shadow-soft)]">
       <div className="flex items-center gap-4">
         <Medal score={ranks.overall} />
         <div className="min-w-0 flex-1">
@@ -83,11 +83,16 @@ export function RankCard() {
         </div>
         <ChevronRight size={20} className="shrink-0 text-[color:var(--ink-3)]" />
       </div>
-      <div className="mt-4 flex items-center gap-3 rounded-[12px] bg-[var(--fill)] px-3 py-2">
+      <button
+        onClick={(e) => { e.stopPropagation(); haptic(); push({ name: 'level' }) }}
+        aria-label={`Level ${lv.level}: was es zum nächsten Level braucht`}
+        className="press mt-4 flex w-full items-center gap-3 rounded-[12px] bg-[var(--fill)] px-3 py-2 text-left"
+      >
         <span className="num rounded-[8px] bg-[var(--accent)] px-2 py-0.5 text-[13px] font-black text-white">Lv {lv.level}</span>
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--line)]"><div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${(lv.into / lv.need) * 100}%` }} /></div>
         <span className="num text-[12px] text-[color:var(--ink-3)]">{lv.into}/{lv.need} XP</span>
-      </div>
+        <ChevronRight size={16} className="shrink-0 text-[color:var(--ink-3)]" />
+      </button>
       {hints?.focus && (
         <div className="mt-3 flex items-center gap-2 text-[13px] text-[color:var(--ink-2)]">
           <TrendingUp size={15} className="shrink-0" style={{ color: t.color }} />
@@ -105,7 +110,7 @@ export function RankCard() {
           )
         })}
       </div>
-    </button>
+    </div>
   )
 }
 
@@ -150,6 +155,22 @@ function RankHistory() {
   )
 }
 
+function LevelRow() {
+  const lv = useLevel()
+  const push = useNav((s) => s.push)
+  return (
+    <Section>
+      <Row
+        leading={<span className="num grid h-9 w-9 place-items-center rounded-[10px] bg-[var(--accent)] text-[15px] font-black text-white">{lv.level}</span>}
+        title={`Level ${lv.level}`}
+        subtitle={`Noch ${lv.need - lv.into} XP bis Level ${lv.level + 1}`}
+        chevron
+        onClick={() => push({ name: 'level' })}
+      />
+    </Section>
+  )
+}
+
 export function RanksScreen() {
   const ranks = useRanks()
   const catalog = useCatalog()
@@ -172,6 +193,7 @@ export function RanksScreen() {
           </p>
         </section>
       )}
+      <LevelRow />
       <OverallPath groups={ranks.groups} overall={ranks.overall} />
       <Section title="Muskelgruppen (antippen für Details)" footer={`Berechnet aus deinem besten Satz relativ zum Körpergewicht (geschätztes Maximum; bei Gewichten zählen höchstens 12 Wiederholungen, mehr ist Ausdauer). Bei Körpergewichtsübungen zählen Wiederholungen, Variante und Zusatzgewicht. Ein Bestwert zählt ${GRACE_DAYS / 7} Wochen voll, danach sinkt der Rang alle drei Wochen um eine Unterstufe, bis du die Gruppe wieder trainierst.`}>
         {ranks.groups.map((g) => {
@@ -251,7 +273,7 @@ interface Option {
   ex: Exercise
   need: Requirement
   /** your best set of this exercise, if any */
-  best?: { detail: string; score: number }
+  best?: { detail: string; score: number; vest?: boolean }
 }
 
 /** Your best set per exercise, faded like the ranks. */
@@ -260,7 +282,7 @@ function useBestByExercise(group: RankGroup) {
   const catalog = useCatalog()
   const profile = useProfile()
   return useMemo(() => {
-    const m = new Map<string, { detail: string; score: number; reps: number }>()
+    const m = new Map<string, { detail: string; score: number; reps: number; vest?: boolean }>()
     if (!sessions || !catalog || !profile) return m
     const now = Date.now()
     for (const s of sessions) {
@@ -275,7 +297,7 @@ function useBestByExercise(group: RankGroup) {
           if (raw === undefined) continue
           const sc = Math.max(0, raw - minus)
           const cur = m.get(ex.id)
-          if (!cur || sc > cur.score) m.set(ex.id, { score: sc, reps: set.reps, detail: set.weightKg ? `${set.reps} × ${set.weightKg.toLocaleString('de-CH')} kg` : `${set.reps} Wdh.` })
+          if (!cur || sc > cur.score) m.set(ex.id, { score: sc, reps: set.reps, vest: ex.load !== 'weight' && !!set.weightKg, detail: setDetail(ex, set.reps, set.weightKg) })
         }
       }
     }
@@ -315,7 +337,7 @@ function OptionRows({ options }: { options: Option[] }) {
         <Row
           key={o.ex.id}
           title={o.ex.title}
-          subtitle={o.best ? `Dein Bestwert: ${o.best.detail}` : 'Noch nie gemacht'}
+          subtitle={`${o.best ? `Dein Bestwert: ${o.best.detail}` : 'Noch nie gemacht'}${o.need.vest && (o.best?.vest || o.need.reps > 15) ? `. Mit Weste: ${o.need.vest.text.replace(/^oder /, '')}` : ''}`}
           right={<span className="num shrink-0 rounded-[10px] bg-[var(--fill)] px-2.5 py-1 text-[14px] font-bold">{o.need.text}</span>}
           onClick={() => push({ name: 'exercise', id: o.ex.id })}
         />

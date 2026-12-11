@@ -210,7 +210,7 @@ export function computeRanks(sessions: Session[], catalog: Map<string, Exercise>
         if (raw === undefined) continue
         const sc = Math.max(0, raw - minus)
         const cur = best.get(group)
-        if (!cur || sc > cur.score) best.set(group, { group, score: sc, bestExercise: ex.id, detail: set.weightKg ? `${set.reps} × ${set.weightKg} kg` : `${set.reps} Wdh.`, at, fadesAt: at + GRACE_DAYS * DAY })
+        if (!cur || sc > cur.score) best.set(group, { group, score: sc, bestExercise: ex.id, detail: setDetail(ex, set.reps, set.weightKg), at, fadesAt: at + GRACE_DAYS * DAY })
       }
     }
   }
@@ -303,11 +303,20 @@ export const GROUP_PATTERNS: Record<RankGroup, Pattern[]> = (() => {
   return m
 })()
 
+/** "8 × 62,5 kg", "12 Wdh.", "8 Wdh. +10 kg" (bodyweight with a vest) */
+export function setDetail(ex: Exercise, reps: number, weightKg?: number): string {
+  if (!weightKg) return `${reps} Wdh.`
+  const kg = weightKg.toLocaleString('de-CH')
+  return ex.load === 'weight' ? `${reps} × ${kg} kg` : `${reps} Wdh. +${kg} kg`
+}
+
 export interface Requirement {
   /** "8 × 62,5 kg", "18 Wdh. am Stück" */
   text: string
   reps: number
   kg?: number
+  /** bodyweight exercises: the same step with a weight vest, e.g. "oder 8 Wdh. +7,5 kg" */
+  vest?: { reps: number; kg: number; text: string }
   /** dumbbells / kettlebells are logged per hand */
   perHand?: boolean
 }
@@ -331,7 +340,15 @@ export function requirement(ex: Exercise, score: number, profile: Pick<Profile, 
   if (mult !== undefined && repStd) {
     const scaled = repStd.map((v) => Math.max(1, v * (profile.sex === 'female' ? 0.6 : 1)))
     const need = Math.max(1, Math.ceil(valueFor(score, scaled) / mult - 1e-9))
-    return { text: `${need} Wdh. am Stück`, reps: need }
+    // the same as fewer reps with extra weight (the inverse of how setScore counts a vest)
+    const bw = Math.max(30, profile.weightKg)
+    const r = Math.max(3, Math.min(MAX_RM_REPS, reps))
+    let vest: Requirement['vest']
+    if (need > r) {
+      const kg = Math.max(2.5, Math.ceil(((bw * (1 + need / 30)) / (1 + r / 30) - bw) / 2.5 - 1e-9) * 2.5)
+      vest = { reps: r, kg, text: `oder ${r} Wdh. +${kg.toLocaleString('de-CH')} kg` }
+    }
+    return { text: `${need} Wdh. am Stück`, reps: need, vest }
   }
   const std = WEIGHT_STD[pattern]
   if (!std || ex.load !== 'weight') return undefined
