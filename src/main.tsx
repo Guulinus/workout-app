@@ -4,6 +4,7 @@ import { registerSW } from 'virtual:pwa-register'
 import { App } from './app/App'
 import { isUpdated, markUpdated, setRegistration } from './app/update'
 import { applySafeAreaFallback } from './app/hooks'
+import { keepViewportInPlace } from './app/viewport'
 import { installGlobalErrorToasts } from './ui/feedback'
 import './index.css'
 
@@ -29,6 +30,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && isUpdated()) location.reload()
 })
 applySafeAreaFallback()
+keepViewportInPlace()
 installGlobalErrorToasts()
 
 createRoot(document.getElementById('root')!).render(

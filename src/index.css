@@ -331,6 +331,13 @@ body,
   height: 100%;
 }
 
+/* the document itself never scrolls (every screen scrolls its own area): nothing
+   for iOS to leave shifted after unlocking, which would move every tap */
+html,
+body {
+  overflow: hidden;
+}
+
 /* iOS 26 colours the status bar from the page background, so html needs it too */
 html {
   background: var(--bg);
