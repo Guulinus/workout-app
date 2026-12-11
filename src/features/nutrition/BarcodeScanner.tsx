@@ -1,4 +1,5 @@
 import { Flashlight, Keyboard, X } from 'lucide-react'
+import { useBlackStatusBar } from '@/app/hooks'
 import { useEffect, useRef, useState } from 'react'
 import { openCamera, releaseCamera } from '@/features/camera/stream'
 import { beep, keepAwake } from '@/lib/device'
@@ -30,6 +31,7 @@ export function getDetector(): Promise<Detector> {
 }
 
 export function BarcodeScanner({ onCode, onClose }: { onCode: (code: string) => void; onClose: () => void }) {
+  useBlackStatusBar()
   const videoRef = useRef<HTMLVideoElement>(null)
   const [error, setError] = useState<string | null>(null)
   const [manual, setManual] = useState(false)

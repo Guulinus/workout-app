@@ -2,7 +2,7 @@ import { toast } from '@/ui/feedback'
 import { AnimatePresence, motion } from 'motion/react'
 import { Camera, Check, Eye, EyeOff, RefreshCw, ShieldCheck, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useSettings } from '@/app/hooks'
+import { useBlackStatusBar, useSettings } from '@/app/hooks'
 import { db } from '@/db/db'
 import { beep, keepAwake, speak, unlockAudio } from '@/lib/device'
 import { uid } from '@/lib/id'
@@ -124,16 +124,27 @@ export function CameraCounter({
     localStorage.setItem('forge.camHidden', next ? '1' : '0')
   }
   useEffect(() => localStorage.setItem(CAM_USED, '1'), [])
+  useBlackStatusBar()
 
   // ---------- camera stream ----------
+  // bumped to open the camera again (iOS ends or freezes it when you leave the app)
+  const [reopen, setReopen] = useState(0)
   useEffect(() => {
     let stream: MediaStream | null = null
     let cancelled = false
     void keepAwake(true)
+    const back = () => {
+      if (document.visibilityState !== 'visible' || cancelled) return
+      void keepAwake(true)
+      if (!stream || !stream.getVideoTracks().some((t) => t.readyState === 'live')) setReopen((n) => n + 1)
+      else for (const v of [videoRef.current, bgRef.current]) if (v?.paused) void v.play().catch(() => undefined)
+    }
+    document.addEventListener('visibilitychange', back)
     openCamera(facing, { width: 640, height: 480 })
       .then((s) => {
         if (cancelled) return releaseCamera(s)
         stream = s
+        s.getVideoTracks().forEach((t) => t.addEventListener('ended', back))
         for (const v of [videoRef.current, bgRef.current]) {
           if (!v) continue
           v.srcObject = s
@@ -151,10 +162,12 @@ export function CameraCounter({
       })
     return () => {
       cancelled = true
+      document.removeEventListener('visibilitychange', back)
+      stream?.getVideoTracks().forEach((t) => t.removeEventListener('ended', back))
       releaseCamera(stream)
       void keepAwake(false)
     }
-  }, [facing])
+  }, [facing, reopen])
 
   // ---------- models ----------
   useEffect(() => {

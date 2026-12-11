@@ -331,9 +331,13 @@ export class PushupFaceAnalyzer extends Analyzer {
     if (!this.base) {
       if (!f.face) return { status: 'searching', hint: 'Handy unter die Brust legen, Gesicht in die Kamera' }
       this.baseline.push(f.face.width)
+      if (this.baseline.length > 20) this.baseline.shift()
       if (this.baseline.length < 20) return { status: 'calibrating', hint: 'Oben halten …' }
       const sorted = [...this.baseline].sort((a, b) => a - b)
-      this.base = sorted[Math.floor(sorted.length / 2)]
+      const med = sorted[Math.floor(sorted.length / 2)]
+      // only a still top position counts: getting down over the phone moves the face a lot
+      if ((sorted[sorted.length - 1] - sorted[0]) / med > 0.15) return { status: 'calibrating', hint: 'Oben halten …' }
+      this.base = med
       return { status: 'ready' }
     }
 
@@ -399,8 +403,10 @@ export class SquatAnalyzer extends Analyzer {
     const hipY = hips.reduce((a, i) => a + lm[i].y, 0) / hips.length
     const ankleY = ankles.reduce((a, i) => a + lm[i].y, 0) / ankles.length
     const height = this.h.push(Math.max(0, ankleY - hipY))
-    // standing height = highest hip position seen (slowly forgets, if you step closer/further)
-    this.standing = Math.max(height, this.standing * 0.9995)
+    // standing height = highest hip position seen (slowly forgets, if you step closer/further).
+    // Before you stand still in the start position (walking back from the phone after a rest)
+    // it simply follows you: being close to the camera must not become the reference.
+    this.standing = this.armed ? Math.max(height, this.standing * 0.9995) : height
     if (this.standing < 0.05) return { status: 'searching', hint: 'Ganzer Körper ins Bild' }
     const r = height / this.standing
 

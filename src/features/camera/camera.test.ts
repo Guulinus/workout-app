@@ -108,6 +108,14 @@ describe('PushupFaceAnalyzer', () => {
     for (const { t, v } of wave(0.2, 0.36, 6, 1600, 1200, 0.004)) a.step({ t, face: { width: v }, aspect: 1 })
     expect(a.summary().reps).toBe(6)
   })
+  it('does not calibrate while you are still getting down over the phone', () => {
+    const a = new PushupFaceAnalyzer()
+    let t = 0
+    // after a rest: the face comes closer and further while you get into position
+    for (let k = 0; k < 40; k++, t += 33) a.step({ t, face: { width: 0.32 - (k / 40) * 0.12 + Math.sin(k / 2) * 0.03 }, aspect: 1 })
+    for (const { t: dt, v } of wave(0.2, 0.36, 6, 1600, 1200, 0.004)) a.step({ t: t + dt, face: { width: v }, aspect: 1 })
+    expect(a.summary().reps).toBe(6)
+  })
 })
 
 describe('SquatAnalyzer', () => {
@@ -127,6 +135,14 @@ describe('SquatAnalyzer', () => {
     const s = a.summary()
     expect(s.reps).toBe(5)
     expect(s.issues.depth ?? 0).toBe(0)
+  })
+  it('still counts after you walked back from the phone (after a rest)', () => {
+    const a = new SquatAnalyzer()
+    let t = 0
+    // close to the phone you look much bigger: hip-to-ankle 0.7 instead of 0.42, then you walk back
+    for (let k = 0; k < 45; k++, t += 33) a.step({ t, pose: pose(0.7 - (k / 45) * 0.28 + Math.sin(k) * 0.01), aspect: 1 })
+    for (const { t: dt, v } of wave(0.42, 0.22, 5, 2000, 900, 0.006)) a.step({ t: t + dt, pose: pose(v), aspect: 1 })
+    expect(a.summary().reps).toBe(5)
   })
   it('flags shallow squats', () => {
     const a = new SquatAnalyzer()

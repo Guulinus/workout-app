@@ -1,7 +1,7 @@
 import { motion } from 'motion/react'
 import { Check, ChevronRight, Plus, RefreshCw, ScanLine, ShieldCheck, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useProfile, useSettings } from '@/app/hooks'
+import { useBlackStatusBar, useProfile, useSettings } from '@/app/hooks'
 import { db, saveSettings } from '@/db/db'
 import { getPose, nextTimestamp, preload } from '@/features/camera/engine'
 import { openCamera, releaseCamera } from '@/features/camera/stream'
@@ -81,6 +81,7 @@ function drawLines(c: HTMLCanvasElement, lm: P[], view: View) {
 }
 
 function PostureCamera({ onDone, onClose }: { onDone: (shots: Shot[]) => void; onClose: () => void }) {
+  useBlackStatusBar()
   const settings = useSettings()
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)

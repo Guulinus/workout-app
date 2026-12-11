@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Camera, Check, ChevronRight, Loader2, RefreshCw, ScanLine, ShieldCheck, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useProfile, useSettings } from '@/app/hooks'
+import { useBlackStatusBar, useProfile, useSettings } from '@/app/hooks'
 import { db, saveSettings } from '@/db/db'
 import { getPose, getPoseImage, nextTimestamp, preload } from '@/features/camera/engine'
 import { openCamera, releaseCamera } from '@/features/camera/stream'
@@ -64,6 +64,7 @@ function checkPose(lm: Pt[] | undefined, pose: Pose): string | null {
 }
 
 function ScanCamera({ onDone, onClose }: { onDone: (c: Capture) => void; onClose: () => void }) {
+  useBlackStatusBar()
   const settings = useSettings()
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)

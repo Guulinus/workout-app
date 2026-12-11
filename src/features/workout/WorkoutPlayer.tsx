@@ -12,7 +12,7 @@ import { warmupSets } from '@/features/plan/progression'
 import { ExerciseImage } from '@/features/exercises/ExerciseImage'
 import { ExerciseRow, LibraryScreen } from '@/features/exercises/LibraryScreen'
 import { platesFor, targetLabel } from '@/features/training/TrainingScreens'
-import { setText } from '@/lib/sets'
+import { carryForward, setText } from '@/lib/sets'
 import { Button, Row, Section, Sheet, cx } from '@/ui'
 import { db, getSettings, saveSettings } from '@/db/db'
 import { CameraCounter } from '@/features/camera/LazyCamera'
@@ -304,12 +304,11 @@ export function WorkoutPlayer({ req, closing, onGone }: { req: WorkoutReq; closi
     }
     w.updateSet(w.current, si, { done: true })
     haptic('medium')
-    // carry weight / reps forward into the following open sets
+    // what you just did becomes the plan for the open sets below: same weight (also a vest), reps, seconds
     cur.sets.forEach((x, j) => {
       if (j > si && !x.done) {
-        const patch: Partial<SetLog> = {}
-        if (s.weightKg && !x.weightKg) patch.weightKg = s.weightKg
-        if (Object.keys(patch).length) w.updateSet(w.current, j, patch)
+        const patch = carryForward(s, x)
+        if (patch) w.updateSet(w.current, j, patch)
       }
     })
     // where next: the superset partner (no rest), or rest and stay / move on

@@ -157,13 +157,41 @@ export function useApplyTheme() {
     set('data-cards', settings.cards, 'flat')
     set('data-corners', settings.corners, 'normal')
     // the status bar takes the page colour: set every theme-color tag, remember it for the next start
-    const bg = getComputedStyle(root).getPropertyValue('--bg').trim() || (dark ? '#000000' : '#f2f3f5')
-    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', bg))
+    const bg = pageBg()
+    if (!blackHolds) setStatusBar(bg)
     if (loaded) {
       localStorage.setItem('forge-palette', palette)
       localStorage.setItem('forge-bg-' + (dark ? 'dark' : 'light'), bg)
     }
   }, [dark, loaded, settings.accent, settings.palette, settings.cards, settings.corners])
+}
+
+function pageBg() {
+  const root = document.documentElement
+  return getComputedStyle(root).getPropertyValue('--bg').trim() || (root.classList.contains('dark') ? '#000000' : '#f2f3f5')
+}
+function setStatusBar(color: string) {
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', color))
+}
+let blackHolds = 0
+
+/**
+ * Full-screen camera views are black: the status bar on top turns black with them
+ * (and back to the page colour when they close), so there is no light strip above the picture.
+ */
+export function useBlackStatusBar(on = true) {
+  useEffect(() => {
+    if (!on) return
+    blackHolds++
+    const root = document.documentElement
+    setStatusBar('#000000')
+    root.style.background = '#000000'
+    return () => {
+      if (--blackHolds > 0) return
+      root.style.background = ''
+      setStatusBar(pageBg())
+    }
+  }, [on])
 }
 
 export function useNow(intervalMs = 1000) {
